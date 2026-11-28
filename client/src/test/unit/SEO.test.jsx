@@ -45,4 +45,44 @@ describe('SEO', () => {
       expect(canonical?.getAttribute('href')).toBe('https://stealorreveal.com/');
     });
   });
+
+  it('emits JSON-LD script tags when jsonLd is provided', async () => {
+    renderSeo({
+      title: 'Home',
+      description: 'Home copy',
+      url: '/',
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@type': 'WebSite',
+        name: 'StealOrReveal',
+        url: 'https://stealorreveal.com',
+      },
+    });
+    await waitFor(() => {
+      const scripts = [...document.querySelectorAll('script[type="application/ld+json"]')];
+      expect(scripts.length).toBeGreaterThanOrEqual(1);
+      const parsed = JSON.parse(scripts[0].innerHTML);
+      expect(parsed['@type']).toBe('WebSite');
+      expect(parsed.name).toBe('StealOrReveal');
+    });
+  });
+
+  it('combines multiple jsonLd graphs into one @graph script', async () => {
+    renderSeo({
+      title: 'Home',
+      description: 'Home copy',
+      url: '/',
+      jsonLd: [
+        { '@context': 'https://schema.org', '@type': 'Organization', name: 'StealOrReveal' },
+        { '@context': 'https://schema.org', '@type': 'WebSite', name: 'StealOrReveal' },
+      ],
+    });
+    await waitFor(() => {
+      const scripts = [...document.querySelectorAll('script[type="application/ld+json"]')];
+      expect(scripts).toHaveLength(1);
+      const parsed = JSON.parse(scripts[0].innerHTML);
+      expect(parsed['@graph']).toHaveLength(2);
+      expect(parsed['@graph'].map((g) => g['@type']).sort()).toEqual(['Organization', 'WebSite']);
+    });
+  });
 });

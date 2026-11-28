@@ -167,7 +167,7 @@ describe('Rules page turn lines (Copywriter final)', () => {
     render(
       <MemoryRouter>
         <PartyModalProvider>
-          <RulesContent pageHeading="Rules" />
+          <RulesContent variant="howto" />
         </PartyModalProvider>
       </MemoryRouter>,
     );

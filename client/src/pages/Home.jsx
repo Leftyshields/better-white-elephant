@@ -42,6 +42,7 @@ import {
   SEO_DEFAULT_DESCRIPTION,
   SIGNED_IN_COPY,
 } from '../utils/landingMarketingCopy.js';
+import { organizationJsonLd, webSiteJsonLd } from '../seo/jsonLd.js';
 import {
   formatPartyStatus,
   hostCanDeletePartyFromHome,
@@ -410,7 +411,12 @@ export function Home() {
   if (!user) {
     return (
       <>
-      <SEO title={HOME_SEO_TITLE} description={SEO_DEFAULT_DESCRIPTION} url="/" />
+      <SEO
+        title={HOME_SEO_TITLE}
+        description={SEO_DEFAULT_DESCRIPTION}
+        url="/"
+        jsonLd={[organizationJsonLd(), webSiteJsonLd()]}
+      />
       <Snowflakes variant="landing" />
       {/* Mobile: -mt-4 and pt-0 pull the hero up so the Join button fits the first 320x640 screen. */}
       <div className="-mt-4 sm:mt-0 min-h-screen bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-purple-900 via-slate-900 to-black relative overflow-hidden">
@@ -708,7 +714,12 @@ export function Home() {
 
   return (
     <>
-    <SEO title={HOME_SEO_TITLE} description={SEO_DEFAULT_DESCRIPTION} url="/" />
+    <SEO
+      title={HOME_SEO_TITLE}
+      description={SEO_DEFAULT_DESCRIPTION}
+      url="/"
+      jsonLd={[organizationJsonLd(), webSiteJsonLd()]}
+    />
     <Snowflakes variant="signedIn" />
     <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-purple-900 via-slate-900 to-black relative flex flex-col">
       {/* My Parties Section */}

@@ -37,6 +37,22 @@ export function Footer() {
             <h4 className="text-white font-bold mb-4">Resources</h4>
             <ul className="space-y-2">
               <li>
+                <Link
+                  to="/virtual-white-elephant"
+                  className="text-slate-400 hover:text-white transition-colors"
+                >
+                  Virtual White Elephant
+                </Link>
+              </li>
+              <li>
+                <Link
+                  to="/dirty-santa-online"
+                  className="text-slate-400 hover:text-white transition-colors"
+                >
+                  Dirty Santa Online
+                </Link>
+              </li>
+              <li>
                 <Link to="/terms" className="text-slate-400 hover:text-white transition-colors">
                   Terms of Service
                 </Link>

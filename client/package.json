@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "generate:sitemap": "node ../scripts/generate-sitemap.mjs",
+    "build": "npm run generate:sitemap && vite build && node ../scripts/prerender-marketing.mjs",
+    "build:app": "vite build",
     "lint": "eslint src",
     "preview": "vite preview",
     "test": "vitest run",
