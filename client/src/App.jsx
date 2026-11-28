@@ -9,6 +9,8 @@ import { Party } from './pages/Party.jsx';
 import { Profile } from './pages/Profile.jsx';
 import { Rules } from './pages/Rules.jsx';
 import { HowToPlay } from './pages/HowToPlay.jsx';
+import { VirtualWhiteElephant } from './pages/VirtualWhiteElephant.jsx';
+import { DirtySantaOnline } from './pages/DirtySantaOnline.jsx';
 import { Terms } from './pages/Terms.jsx';
 import { Privacy } from './pages/Privacy.jsx';
 import { Contact } from './pages/Contact.jsx';
@@ -42,6 +44,8 @@ function App() {
               <Route path="/profile" element={<Profile />} />
               <Route path="/rules" element={<Rules />} />
               <Route path="/how-to-play" element={<HowToPlay />} />
+              <Route path="/virtual-white-elephant" element={<VirtualWhiteElephant />} />
+              <Route path="/dirty-santa-online" element={<DirtySantaOnline />} />
               <Route path="/terms" element={<Terms />} />
               <Route path="/privacy" element={<Privacy />} />
               <Route path="/contact" element={<Contact />} />

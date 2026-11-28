@@ -61,9 +61,26 @@ export const SIGNED_IN_COPY = {
 
 export const RULES_SEO = {
   rulesTitle: 'White Elephant Rules',
-  howToPlayTitle: 'How to Play',
+  rulesDescription:
+    'Official StealOrReveal White Elephant rules: turns, steal chains, frozen gifts, boomerang mode, and Player 1’s final turn. Accurate to how the live game runs.',
+  howToPlayTitle: 'How to Play Virtual White Elephant',
+  howToPlayDescription:
+    'How to host and play a virtual White Elephant or Dirty Santa on a video call. Guests join with a link or party code; steals, freezes, and shipping explained.',
+  /** @deprecated use rulesDescription / howToPlayDescription */
   description:
     'How to play a virtual White Elephant, or Dirty Santa, on StealOrReveal. Turns, steals, frozen gifts, and how shipping works after the game.',
+};
+
+export const VIRTUAL_WE_SEO = {
+  title: 'Virtual White Elephant for Remote Teams',
+  description:
+    'Host a free virtual White Elephant gift exchange for remote teams. Play live in the browser on Zoom, Teams, or Meet—no extra app for guests.',
+};
+
+export const DIRTY_SANTA_SEO = {
+  title: 'Dirty Santa Online — Free Gift Exchange',
+  description:
+    'Play Dirty Santa online with your team. Same steal-and-swap fun as White Elephant, free in the browser on your existing video call.',
 };
 
 export const INVITE_SEO = {

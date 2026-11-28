@@ -18,7 +18,7 @@ describe('RulesContent host CTA', () => {
     render(
       <MemoryRouter>
         <PartyModalProvider>
-          <RulesContent pageHeading="Rules" />
+          <RulesContent variant="rules" />
         </PartyModalProvider>
       </MemoryRouter>,
     );

@@ -99,12 +99,14 @@ Canonical rules live in [docs/GAME_RULES.md](./docs/GAME_RULES.md). Summary:
 
 ### Firebase Hosting (frontend)
 
-1. **Build the client:**
+1. **Build the client** (generates `sitemap.xml`, Vite build, then Playwright prerender of marketing routes into `dist/<path>/index.html`):
    ```bash
    cd client
+   npx playwright install chromium   # once per machine / CI image
    npm run build
    cd ..
    ```
+   Use `npm run build:app` for a Vite-only build without prerender.
 
 2. **Deploy to Firebase:**
    ```bash
@@ -112,6 +114,8 @@ Canonical rules live in [docs/GAME_RULES.md](./docs/GAME_RULES.md). Summary:
    ```
 
 Production hosting also runs via GitHub Actions. See [.github/workflows/README.md](./.github/workflows/README.md) (Deploy to Firebase Hosting).
+
+After deploy, verify Google Search Console (and Bing Webmaster) for `stealorreveal.com` so new URLs in `sitemap.xml` can be monitored for impressions.
 
 ### Other services
 
