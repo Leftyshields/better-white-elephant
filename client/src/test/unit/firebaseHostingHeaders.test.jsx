@@ -43,6 +43,7 @@ describe('Firebase Hosting cache headers (G15)', () => {
   it('serves index.html and the SPA rewrite target with Cache-Control: no-cache', () => {
     expect(cacheControlFor('/')).toBe('no-cache');
     expect(cacheControlFor('/index.html')).toBe('no-cache');
+    expect(cacheControlFor('/app.html')).toBe('no-cache');
     expect(cacheControlFor('/party/abc')).toBe('no-cache');
     expect(cacheControlFor('/join')).toBe('no-cache');
   });
@@ -56,9 +57,9 @@ describe('Firebase Hosting cache headers (G15)', () => {
     );
   });
 
-  it('keeps the existing SPA rewrite to /index.html', () => {
+  it('rewrites unmatched app routes to /app.html, not the prerendered home page', () => {
     expect(firebaseJson.hosting.rewrites).toEqual([
-      { source: '**', destination: '/index.html' },
+      { source: '**', destination: '/app.html' },
     ]);
   });
 });
