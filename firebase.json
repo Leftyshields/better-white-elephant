@@ -8,7 +8,11 @@
     ],
     "rewrites": [
       {
-        "source": "**",
+        "source": "/profile",
+        "destination": "/app.html"
+      },
+      {
+        "regex": "^/party/[^/]+$",
         "destination": "/app.html"
       }
     ],

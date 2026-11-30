@@ -29,7 +29,7 @@ function fail(message) {
 async function request(url) {
   const res = await fetch(url, { redirect: 'manual' });
   const location = res.headers.get('location');
-  const body = res.status === 200 ? await res.text() : '';
+  const body = res.status === 200 || res.status === 404 ? await res.text() : '';
   return { status: res.status, location, body };
 }
 
@@ -93,10 +93,39 @@ async function runAssertions(origin) {
     }
   }
 
+  const extraOk = ['/terms', '/privacy', '/contact', '/robots.txt', '/sitemap.xml'];
+  for (const path of extraOk) {
+    const res = await request(`${origin}${path}`);
+    if (res.status !== 200) {
+      fail(`GET ${path} expected 200, got ${res.status}`);
+      failed += 1;
+    }
+  }
+
+  const unknownPaths = [
+    '/this-page-does-not-exist',
+    '/not-a-real-page/either',
+    '/party',
+    '/index.php',
+  ];
+  for (const path of unknownPaths) {
+    const res = await request(`${origin}${path}`);
+    if (res.status !== 404) {
+      fail(`GET ${path} expected 404, got ${res.status}`);
+      failed += 1;
+    } else if (!/Page not found/i.test(res.body) || !/<h1\b[^>]*>Page not found<\/h1>/i.test(res.body)) {
+      fail(`${path} 404 body should be the branded 404 page`);
+      failed += 1;
+    } else if (!/\bnoindex\b/i.test(res.body)) {
+      fail(`${path} 404 HTML must include robots noindex`);
+      failed += 1;
+    }
+  }
+
   if (failed > 0) {
     throw new Error(`${failed} hosting URL check(s) failed`);
   }
-  console.log('Hosting URL checks passed (no-slash 200, slash 301, app routes noindex)');
+  console.log('Hosting URL checks passed (no-slash 200, slash 301, app routes noindex, unknown paths 404)');
 }
 
 async function startEmulatorAndCheck() {
