@@ -95,10 +95,10 @@ export function Header() {
           <Link to="/" className="flex items-center gap-2">
             <span className="text-3xl">🎄</span>
             <div>
-              <h1 className="text-lg md:text-xl font-bold text-white tracking-tight">
+              <span className="block text-lg md:text-xl font-bold text-white tracking-tight">
                 <span className="md:hidden">StealOrReveal</span>
                 <span className="hidden md:inline">StealOrReveal.com</span>
-              </h1>
+              </span>
               <p className="hidden md:block text-xs text-gray-200">{LANDING_COPY.headerTagline}</p>
             </div>
           </Link>

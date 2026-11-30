@@ -62,4 +62,8 @@ describe('Firebase Hosting cache headers (G15)', () => {
       { source: '**', destination: '/app.html' },
     ]);
   });
+
+  it('turns trailing slashes off so marketing URLs serve at the no-slash path', () => {
+    expect(firebaseJson.hosting.trailingSlash).toBe(false);
+  });
 });

@@ -5,20 +5,14 @@ import { Link, useNavigate } from 'react-router-dom';
 import { SEO } from '../components/SEO.jsx';
 import { Footer } from '../components/Footer.jsx';
 import { useHostFreeGame } from '../hooks/useHostFreeGame.js';
-import { LANDING_COPY, VIRTUAL_WE_SEO } from '../utils/landingMarketingCopy.js';
+import { LANDING_COPY, VIRTUAL_WE_HOST_STEPS, VIRTUAL_WE_SEO } from '../utils/landingMarketingCopy.js';
 import { absoluteUrl } from '../seo/marketingRoutes.js';
 import { howToJsonLd } from '../seo/jsonLd.js';
 
 const STEPS = {
   name: 'Host a virtual White Elephant for remote teams',
   description: VIRTUAL_WE_SEO.description,
-  steps: [
-    'Open StealOrReveal and host a free game.',
-    'Share the invite link or party code with your distributed team.',
-    'Join your usual Zoom, Teams, or Meet call; play in the browser beside it.',
-    'Run steals and reveals live—the board tracks turns and frozen gifts.',
-    'Collect shipping addresses on the end screen after the game.',
-  ],
+  steps: VIRTUAL_WE_HOST_STEPS,
 };
 
 export function VirtualWhiteElephant() {

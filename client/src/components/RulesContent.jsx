@@ -15,6 +15,7 @@ import {
 } from '@heroicons/react/24/outline';
 import { LANDING_COPY } from '../utils/landingMarketingCopy.js';
 import { HOW_TO_FAQS } from '../seo/howToFaq.js';
+import { RULES_FAQS } from '../seo/rulesFaq.js';
 
 function HostCta({ analyticsId }) {
   const navigate = useNavigate();
@@ -243,6 +244,21 @@ function RulesBody() {
               their gift.
             </p>
           </div>
+        </div>
+      </div>
+
+      <div id="faq" className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-2xl p-8 mb-16">
+        <h2 className="text-3xl font-bold text-white mb-6">Frequently Asked Questions</h2>
+        <div className="space-y-6">
+          {RULES_FAQS.map((item, index) => (
+            <div
+              key={item.question}
+              className={index < RULES_FAQS.length - 1 ? 'border-b border-white/5 pb-4' : undefined}
+            >
+              <h3 className="text-lg font-semibold text-white mb-2">{item.question}</h3>
+              <p className="text-slate-300">{item.answer}</p>
+            </div>
+          ))}
         </div>
       </div>
 

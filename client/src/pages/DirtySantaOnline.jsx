@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { SEO } from '../components/SEO.jsx';
 import { Footer } from '../components/Footer.jsx';
 import { useHostFreeGame } from '../hooks/useHostFreeGame.js';
-import { DIRTY_SANTA_SEO, LANDING_COPY } from '../utils/landingMarketingCopy.js';
+import { DIRTY_SANTA_SECTION, DIRTY_SANTA_SEO, LANDING_COPY } from '../utils/landingMarketingCopy.js';
 import { absoluteUrl } from '../seo/marketingRoutes.js';
 import { faqPageJsonLd } from '../seo/jsonLd.js';
 
@@ -44,11 +44,12 @@ export function DirtySantaOnline() {
           <h1 className="text-4xl md:text-5xl font-extrabold text-white mb-6">
             Dirty Santa online — free steal-and-swap gift exchange
           </h1>
-          <p className="text-lg text-slate-300 mb-8">
-            Looking for Dirty Santa online? StealOrReveal runs the same game many teams call White
-            Elephant or Yankee Swap: unwrap, steal, freeze, and laugh together—live in your browser on
-            the call you already scheduled.
-          </p>
+          <h2 className="text-2xl font-bold text-white mt-10 mb-4">{DIRTY_SANTA_SECTION.heading}</h2>
+          {DIRTY_SANTA_SECTION.paragraphs.map((paragraph) => (
+            <p key={paragraph} className="text-slate-300 mb-8">
+              {paragraph}
+            </p>
+          ))}
 
           <h2 className="text-2xl font-bold text-white mt-10 mb-4">Dirty Santa vs White Elephant</h2>
           <p className="text-slate-300 mb-8">

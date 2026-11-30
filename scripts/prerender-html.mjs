@@ -39,9 +39,12 @@ function keepLastMatches(html, regex) {
   const re = new RegExp(regex.source, regex.flags.includes('g') ? regex.flags : `${regex.flags}g`);
   const matches = [...html.matchAll(re)];
   if (matches.length <= 1) return html;
+  const helmet = matches.filter((match) => /data-rh\s*=/.test(match[0]));
+  const keep = helmet.length > 0 ? helmet[helmet.length - 1] : matches[matches.length - 1];
   let result = html;
-  for (let i = matches.length - 2; i >= 0; i -= 1) {
+  for (let i = matches.length - 1; i >= 0; i -= 1) {
     const match = matches[i];
+    if (match.index === keep.index) continue;
     result = result.slice(0, match.index) + result.slice(match.index + match[0].length);
   }
   return result;
@@ -74,17 +77,96 @@ export function dedupeHeadTags(html) {
   return out;
 }
 
-export function verifyPrerenderArtifacts(distDir, routes) {
+export function countH1(html) {
+  return (html.match(/<h1\b[^>]*>/gi) || []).length;
+}
+
+export function assertSingleH1(html, label) {
+  const count = countH1(html);
+  if (count !== 1) {
+    throw new Error(`${label} must have exactly one <h1> (found ${count})`);
+  }
+}
+
+export function metaDescriptionContent(html) {
+  const tag = html.match(/<meta\b[^>]*\bname\s*=\s*["']description["'][^>]*>/i);
+  if (!tag) return null;
+  const content =
+    tag[0].match(/\bcontent\s*=\s*"([^"]*)"/i) || tag[0].match(/\bcontent\s*=\s*'([^']*)'/i);
+  return content ? content[1] : null;
+}
+
+export function hasRobotsNoindex(html) {
+  const tag = html.match(/<meta\b[^>]*\bname\s*=\s*["']robots["'][^>]*>/i);
+  if (!tag) return false;
+  return /\bnoindex\b/i.test(tag[0]);
+}
+
+export function injectRobotsNoindex(html) {
+  if (hasRobotsNoindex(html)) return html;
+  const tag = '<meta name="robots" content="noindex, nofollow" />';
+  if (/<head[^>]*>/i.test(html)) {
+    return html.replace(/<head[^>]*>/i, (open) => `${open}\n    ${tag}`);
+  }
+  return `${tag}\n${html}`;
+}
+
+export function assertAppShellNoindex(html) {
+  assertAppShell(html);
+  if (!hasRobotsNoindex(html)) {
+    throw new Error('app.html must include a robots noindex meta tag for /party/* and /profile');
+  }
+}
+
+export function assertDescriptionEquals(html, expected, label) {
+  assertSingleTitleAndDescription(html, label);
+  const actual = metaDescriptionContent(html);
+  if (actual !== expected) {
+    throw new Error(`${label} description must be its own copy (expected the page description, got ${JSON.stringify(actual)})`);
+  }
+}
+
+export function assertHomeBodyLinks(html, links) {
+  for (const { path, text } of links) {
+    const escapedPath = path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const hrefRe = new RegExp(`<a\\b[^>]*\\bhref=["']${escapedPath}["'][^>]*>`, 'i');
+    if (!hrefRe.test(html)) {
+      throw new Error(`home prerender must include a real <a href="${path}">`);
+    }
+    if (!html.includes(text)) {
+      throw new Error(`home prerender must include the body link text: ${text}`);
+    }
+  }
+}
+
+export function verifyPrerenderArtifacts(distDir, routes, options = {}) {
   const appPath = join(distDir, 'app.html');
   if (!existsSync(appPath)) {
     throw new Error('client/dist/app.html missing — save the Vite shell before prerendering');
   }
-  assertAppShell(readFileSync(appPath, 'utf8'));
+  const appHtml = readFileSync(appPath, 'utf8');
+  if (options.requireNoindex) {
+    assertAppShellNoindex(appHtml);
+  } else {
+    assertAppShell(appHtml);
+  }
   for (const route of routes) {
     const filePath = prerenderedHtmlPath(distDir, route.path);
     if (!existsSync(filePath)) {
       throw new Error(`missing prerender output: ${filePath}`);
     }
-    assertSingleTitleAndDescription(readFileSync(filePath, 'utf8'), route.path);
+    const html = readFileSync(filePath, 'utf8');
+    if (options.descriptions && options.descriptions[route.path]) {
+      assertDescriptionEquals(html, options.descriptions[route.path], route.path);
+    } else {
+      assertSingleTitleAndDescription(html, route.path);
+    }
+    assertSingleH1(html, route.path);
+    if (hasRobotsNoindex(html)) {
+      throw new Error(`${route.path} must not be noindexed`);
+    }
+  }
+  if (options.homeLinks) {
+    assertHomeBodyLinks(readFileSync(prerenderedHtmlPath(distDir, '/'), 'utf8'), options.homeLinks);
   }
 }
