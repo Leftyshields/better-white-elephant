@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { SEO } from '../components/SEO.jsx';
 import { Footer } from '../components/Footer.jsx';
 import { useHostFreeGame } from '../hooks/useHostFreeGame.js';
-import { DIRTY_SANTA_SEO, LANDING_COPY } from '../utils/landingMarketingCopy.js';
+import { DIRTY_SANTA_SECTION, DIRTY_SANTA_SEO, LANDING_COPY } from '../utils/landingMarketingCopy.js';
 import { absoluteUrl } from '../seo/marketingRoutes.js';
 import { faqPageJsonLd } from '../seo/jsonLd.js';
 
@@ -13,7 +13,7 @@ const FAQS = [
   {
     question: 'Is Dirty Santa the same as White Elephant?',
     answer:
-      'For StealOrReveal, yes—Dirty Santa and White Elephant are the same steal-and-swap gift exchange. Hosts set the steal limit and optional boomerang round.',
+      'For StealOrReveal, yes. Dirty Santa and White Elephant are the same steal-and-swap gift exchange. Hosts set the steal limit and optional boomerang round.',
   },
   {
     question: 'Can I play Dirty Santa online on a video call?',
@@ -42,13 +42,14 @@ export function DirtySantaOnline() {
       <main className="min-h-screen bg-slate-950">
         <article className="max-w-3xl mx-auto pt-24 pb-16 px-4">
           <h1 className="text-4xl md:text-5xl font-extrabold text-white mb-6">
-            Dirty Santa online — free steal-and-swap gift exchange
+            Play Dirty Santa online
           </h1>
-          <p className="text-lg text-slate-300 mb-8">
-            Looking for Dirty Santa online? StealOrReveal runs the same game many teams call White
-            Elephant or Yankee Swap: unwrap, steal, freeze, and laugh together—live in your browser on
-            the call you already scheduled.
-          </p>
+          <h2 className="text-2xl font-bold text-white mt-10 mb-4">{DIRTY_SANTA_SECTION.heading}</h2>
+          {DIRTY_SANTA_SECTION.paragraphs.map((paragraph) => (
+            <p key={paragraph} className="text-slate-300 mb-8">
+              {paragraph}
+            </p>
+          ))}
 
           <h2 className="text-2xl font-bold text-white mt-10 mb-4">Dirty Santa vs White Elephant</h2>
           <p className="text-slate-300 mb-8">

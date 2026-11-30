@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { HelmetProvider } from 'react-helmet-async';
 import { Profile } from '../../pages/Profile.jsx';
 
 const clientSrc = join(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -83,9 +84,11 @@ describe('Profile page label associations', () => {
 
   it('associates the read-only email field with its label', async () => {
     render(
-      <MemoryRouter>
-        <Profile />
-      </MemoryRouter>,
+      <HelmetProvider>
+        <MemoryRouter>
+          <Profile />
+        </MemoryRouter>
+      </HelmetProvider>,
     );
 
     await waitFor(() => {
@@ -117,9 +120,11 @@ describe('Profile page without the address section (A0)', () => {
   it('shows no shipping heading, fields or checkbox, and Save writes only name, email, updatedAt', async () => {
     const { updateDoc } = await import('firebase/firestore');
     render(
-      <MemoryRouter>
-        <Profile />
-      </MemoryRouter>,
+      <HelmetProvider>
+        <MemoryRouter>
+          <Profile />
+        </MemoryRouter>
+      </HelmetProvider>,
     );
     await waitFor(() => expect(screen.getByLabelText('Display Name')).toBeInTheDocument());
     expect(screen.queryByText(/shipping address/i)).toBeNull();

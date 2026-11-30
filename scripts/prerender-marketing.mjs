@@ -14,7 +14,11 @@ import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join, extname, resolve, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { dedupeHeadTags, verifyPrerenderArtifacts } from './prerender-html.mjs';
+import {
+  dedupeHeadTags,
+  injectRobotsNoindex,
+  verifyPrerenderArtifacts,
+} from './prerender-html.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'client/dist');
@@ -131,7 +135,31 @@ async function main() {
 
   await browser.close();
   server.close();
-  verifyPrerenderArtifacts(dist, MARKETING_ROUTES);
+
+  const appPath = join(dist, 'app.html');
+  writeFileSync(appPath, injectRobotsNoindex(readFileSync(appPath, 'utf8')), 'utf8');
+  console.log('added noindex robots tag → dist/app.html');
+
+  const copyModule = join(root, 'client/src/utils/landingMarketingCopy.js');
+  const {
+    DIRTY_SANTA_SEO,
+    HOME_BODY_LINKS,
+    RULES_SEO,
+    SEO_DEFAULT_DESCRIPTION,
+    VIRTUAL_WE_SEO,
+  } = await import(/* @vite-ignore */ pathToFileURL(copyModule).href);
+
+  verifyPrerenderArtifacts(dist, MARKETING_ROUTES, {
+    requireNoindex: true,
+    homeLinks: HOME_BODY_LINKS,
+    descriptions: {
+      '/': SEO_DEFAULT_DESCRIPTION,
+      '/dirty-santa-online': DIRTY_SANTA_SEO.description,
+      '/virtual-white-elephant': VIRTUAL_WE_SEO.description,
+      '/how-to-play': RULES_SEO.howToPlayDescription,
+      '/rules': RULES_SEO.rulesDescription,
+    },
+  });
   console.log('Prerender complete');
 }
 

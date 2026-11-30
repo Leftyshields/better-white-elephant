@@ -2,6 +2,7 @@
  * How to Play — host/player walkthrough + FAQ (AEO)
  */
 import { SEO } from '../components/SEO.jsx';
+import { Footer } from '../components/Footer.jsx';
 import { RulesContent } from '../components/RulesContent.jsx';
 import { RULES_SEO } from '../utils/landingMarketingCopy.js';
 import { HOW_TO_FAQS } from '../seo/howToFaq.js';
@@ -31,6 +32,7 @@ export function HowToPlay() {
         jsonLd={[faqPageJsonLd(HOW_TO_FAQS, pageUrl), howToJsonLd(HOW_TO_STEPS, pageUrl)]}
       />
       <RulesContent variant="howto" />
+      <Footer />
     </>
   );
 }

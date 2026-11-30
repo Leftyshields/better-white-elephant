@@ -60,27 +60,27 @@ export const SIGNED_IN_COPY = {
 };
 
 export const RULES_SEO = {
-  rulesTitle: 'White Elephant Rules',
+  rulesTitle: 'How to Play White Elephant: The Rules',
   rulesDescription:
-    'Official StealOrReveal White Elephant rules: turns, steal chains, frozen gifts, boomerang mode, and Player 1’s final turn. Accurate to how the live game runs.',
+    'How to play White Elephant, plus StealOrReveal White Elephant rules: turns, steal limits, frozen gifts, the first player\'s final turn, and boomerang mode.',
   howToPlayTitle: 'How to Play Virtual White Elephant',
   howToPlayDescription:
-    'How to host and play a virtual White Elephant or Dirty Santa on a video call. Guests join with a link or party code; steals, freezes, and shipping explained.',
+    'How to host and play a virtual White Elephant or Dirty Santa on a video call. Guests join with a link or party code. Turns, steals, freezes, and shipping.',
   /** @deprecated use rulesDescription / howToPlayDescription */
   description:
     'How to play a virtual White Elephant, or Dirty Santa, on StealOrReveal. Turns, steals, frozen gifts, and how shipping works after the game.',
 };
 
 export const VIRTUAL_WE_SEO = {
-  title: 'Virtual White Elephant for Remote Teams',
+  title: 'Host a Free Virtual White Elephant on Zoom',
   description:
-    'Host a free virtual White Elephant gift exchange for remote teams. Play live in the browser on Zoom, Teams, or Meet—no extra app for guests.',
+    'Host a free virtual White Elephant, or a Zoom White Elephant, live in your browser. Works on Zoom, Teams, or Meet. Guests join with a link or party code.',
 };
 
 export const DIRTY_SANTA_SEO = {
-  title: 'Dirty Santa Online — Free Gift Exchange',
+  title: 'Dirty Santa Online or Virtual Dirty Santa',
   description:
-    'Play Dirty Santa online with your team. Same steal-and-swap fun as White Elephant, free in the browser on your existing video call.',
+    "Play Dirty Santa online, or virtual Dirty Santa, in your browser. It's the same game as White Elephant or Yankee Swap. Free to host on any video call.",
 };
 
 export const INVITE_SEO = {
@@ -88,6 +88,39 @@ export const INVITE_SEO = {
     'Join this virtual White Elephant (or Dirty Santa). Open the link, add a gift, and play live on the call.',
   fallbackTitle: "You're invited to a StealOrReveal White Elephant",
 };
+
+
+export const HOME_BODY_LINKS = [
+  {
+    path: '/dirty-santa-online',
+    text: "Looking for Dirty Santa online? It's the same game.",
+  },
+  {
+    path: '/virtual-white-elephant',
+    text: 'Host a free virtual White Elephant on Zoom, Teams, or Meet.',
+  },
+  {
+    path: '/how-to-play',
+    text: 'See how to play on a video call.',
+  },
+];
+
+export const DIRTY_SANTA_SECTION = {
+  heading: 'Play Dirty Santa on any video call',
+  paragraphs: [
+    'StealOrReveal is a free Dirty Santa game you play in the browser on any video call, including Zoom, Teams, or Meet. The host signs in with Google to start the party. Guests need no account. They join with a link or an 8-character party code.',
+    "Dirty Santa, Yankee Swap, and White Elephant are the same steal-and-swap gift exchange. Gifts start wrapped. On your turn you pick a wrapped one or steal one that's been opened. After enough steals (the host sets the limit, default 3), a gift freezes and cannot be stolen again.",
+  ],
+};
+
+export const VIRTUAL_WE_HOST_STEPS = [
+  'Start your Zoom, Teams, or Meet call the way you usually do.',
+  "On StealOrReveal, host a free game. You'll sign in with Google, then paste the invite link or 8-character party code in the call chat.",
+  'Share your screen with the live board, or ask everyone to open the board in their own browser.',
+  'Guests open the link or enter the party code in the browser, then add a gift. They need no account.',
+  'Play live. The board shows whose turn it is, which gifts are frozen, and who holds what.',
+  'After the last steal, the first player in standard mode gets one final turn. The game ends when there are no turns and no wrapped gifts left. Each winner then adds a shipping address on the end screen for the person mailing the gift. Addresses auto-delete 30 days later.',
+];
 
 export const LEGAL_LAST_UPDATED = 'November 11, 2026';
 

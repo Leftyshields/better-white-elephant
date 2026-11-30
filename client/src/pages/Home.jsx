@@ -39,6 +39,7 @@ import {
   FEATURE_CARDS,
   HOME_SEO_TITLE,
   LANDING_COPY,
+  HOME_BODY_LINKS,
   SEO_DEFAULT_DESCRIPTION,
   SIGNED_IN_COPY,
 } from '../utils/landingMarketingCopy.js';
@@ -471,7 +472,16 @@ export function Home() {
                 </button>
               </div>
               <p className="text-sm text-gray-300 mb-3 sm:mb-6">{LANDING_COPY.microline}</p>
-              <JoinPartyBox className="mb-12" />
+              <JoinPartyBox className="mb-6" />
+              <nav aria-label="More about StealOrReveal" className="max-w-xl mx-auto mb-12 space-y-2 text-sm sm:text-base">
+                {HOME_BODY_LINKS.map((item) => (
+                  <div key={item.path}>
+                    <Link to={item.path} className="text-purple-200 hover:text-white underline">
+                      {item.text}
+                    </Link>
+                  </div>
+                ))}
+              </nav>
 
               {/* Tilted UI Mockup Placeholder */}
               <div className="max-w-4xl mx-auto mt-16 relative">

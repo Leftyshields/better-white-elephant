@@ -7,7 +7,7 @@ import { SITE_ORIGIN } from '../seo/marketingRoutes.js';
 
 const DEFAULT_IMAGE = '/og-image.png';
 
-export function SEO({ title, description, image, url, jsonLd }) {
+export function SEO({ title, description, image, url, jsonLd, robots }) {
   const fullTitle = title ? `${title} | StealOrReveal` : 'StealOrReveal';
   const fullUrl = url ? (url === '/' ? `${SITE_ORIGIN}/` : `${SITE_ORIGIN}${url}`) : SITE_ORIGIN;
   const fullImage = image
@@ -29,6 +29,7 @@ export function SEO({ title, description, image, url, jsonLd }) {
     <Helmet>
       <title>{fullTitle}</title>
       <meta name="description" content={description} />
+      {robots ? <meta name="robots" content={robots} /> : null}
       <link rel="canonical" href={fullUrl} />
 
       <meta property="og:title" content={title || 'StealOrReveal'} />
