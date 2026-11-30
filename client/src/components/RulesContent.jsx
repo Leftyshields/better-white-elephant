@@ -53,7 +53,7 @@ function HowToBody() {
         </div>
         <p className="text-xl text-slate-300 max-w-2xl mx-auto">
           Host a virtual White Elephant on the video call you already use. Guests join in the browser
-          with a link or party code—StealOrReveal runs turns, steals, and freezes.
+          with a link or party code. StealOrReveal runs turns, steals, and freezes.
         </p>
       </div>
 
@@ -63,7 +63,7 @@ function HowToBody() {
           <li>Create a free game and set your price limit and optional boomerang mode.</li>
           <li>Invite teammates with a link or share the party code.</li>
           <li>Everyone adds a gift (paste an Amazon or Etsy link, or enter details manually).</li>
-          <li>Join Zoom, Teams, or Meet as usual—open StealOrReveal beside the call.</li>
+          <li>Join Zoom, Teams, or Meet as usual, and open StealOrReveal beside the call.</li>
         </ol>
       </div>
 

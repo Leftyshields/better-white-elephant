@@ -35,7 +35,7 @@ export function VirtualWhiteElephant() {
           </h1>
           <p className="text-lg text-slate-300 mb-8">
             StealOrReveal is a free online White Elephant gift exchange built for distributed teams.
-            Everyone stays on the Zoom, Teams, or Meet call they already planned—the game runs in the
+            Everyone stays on the Zoom, Teams, or Meet call they already planned. The game runs in the
             browser, keeps turn order honest, and handles steals without a spreadsheet.
           </p>
 
@@ -56,7 +56,7 @@ export function VirtualWhiteElephant() {
           <h2 className="text-2xl font-bold text-white mt-10 mb-4">HR-friendly defaults</h2>
           <p className="text-slate-300 mb-8">
             Set a price limit and rules before kickoff so everyone sees the same expectations. Guests
-            join with a link or party code—no separate install. When you are done, shipping addresses
+            join with a link or party code. No separate install. When you are done, shipping addresses
             live on the end screen and auto-delete later.
           </p>
 

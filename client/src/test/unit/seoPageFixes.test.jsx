@@ -7,8 +7,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Header } from '../../components/Header.jsx';
 import { SEO } from '../../components/SEO.jsx';
+import { DirtySantaOnline } from '../../pages/DirtySantaOnline.jsx';
 import { HowToPlay } from '../../pages/HowToPlay.jsx';
 import { Rules } from '../../pages/Rules.jsx';
+import { VirtualWhiteElephant } from '../../pages/VirtualWhiteElephant.jsx';
 import { PartyModalProvider } from '../../contexts/PartyModalContext.jsx';
 import { SoundProvider } from '../../contexts/SoundContext.jsx';
 import { RULES_FAQS } from '../../seo/rulesFaq.js';
@@ -186,5 +188,66 @@ describe('how-to-play footer and /rules FAQ', () => {
         expect(entity.acceptedAnswer.text).toBe(RULES_FAQS[index].answer);
       });
     });
+  });
+});
+
+const DASHES = /[\u2013\u2014]/;
+
+function visibleText() {
+  return document.body.textContent.replace(/\s+/g, ' ');
+}
+
+function jsonLdText() {
+  return [...document.querySelectorAll('script[type="application/ld+json"]')]
+    .map((script) => script.textContent)
+    .join('\n');
+}
+
+describe('Copywriter dash cleanup (Nov 30)', () => {
+  it('uses the new Dirty Santa H1 and FAQ answer, with the FAQ matching its JSON-LD', async () => {
+    renderWithApp(<DirtySantaOnline />, { route: '/dirty-santa-online' });
+    expect(screen.getByRole('heading', { level: 1 }).textContent.trim()).toBe('Play Dirty Santa online');
+    const answer =
+      'For StealOrReveal, yes. Dirty Santa and White Elephant are the same steal-and-swap gift exchange. Hosts set the steal limit and optional boomerang round.';
+    expect(screen.getByText(answer)).toBeInTheDocument();
+    expect(visibleText()).not.toMatch(DASHES);
+
+    await waitFor(() => {
+      const parsed = JSON.parse(document.querySelector('script[type="application/ld+json"]').textContent);
+      expect(parsed['@type']).toBe('FAQPage');
+      const entity = parsed.mainEntity.find((item) => item.name === 'Is Dirty Santa the same as White Elephant?');
+      expect(entity.acceptedAnswer.text).toBe(answer);
+      for (const item of parsed.mainEntity) {
+        expect(screen.getByText(item.acceptedAnswer.text)).toBeInTheDocument();
+      }
+    });
+    expect(jsonLdText()).not.toMatch(DASHES);
+  });
+
+  it('uses the new virtual White Elephant intro and guests line', async () => {
+    renderWithApp(<VirtualWhiteElephant />, { route: '/virtual-white-elephant' });
+    const text = visibleText();
+    expect(text).toContain(
+      'Everyone stays on the Zoom, Teams, or Meet call they already planned. The game runs in the browser, keeps turn order honest, and handles steals without a spreadsheet.',
+    );
+    expect(text).toContain('Guests join with a link or party code. No separate install.');
+    expect(screen.getByRole('heading', { level: 1 }).textContent.trim()).toBe(
+      'Virtual White Elephant for remote teams',
+    );
+    expect(text).not.toMatch(DASHES);
+    await waitFor(() => expect(jsonLdText()).not.toBe(''));
+    expect(jsonLdText()).not.toMatch(DASHES);
+  });
+
+  it('uses the new how-to-play intro and call step', async () => {
+    renderWithApp(<HowToPlay />, { route: '/how-to-play' });
+    const text = visibleText();
+    expect(text).toContain(
+      'Host a virtual White Elephant on the video call you already use. Guests join in the browser with a link or party code. StealOrReveal runs turns, steals, and freezes.',
+    );
+    expect(screen.getByText('Join Zoom, Teams, or Meet as usual, and open StealOrReveal beside the call.')).toBeInTheDocument();
+    expect(text).not.toMatch(DASHES);
+    await waitFor(() => expect(jsonLdText()).not.toBe(''));
+    expect(jsonLdText()).not.toMatch(DASHES);
   });
 });
