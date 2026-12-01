@@ -39,13 +39,17 @@ export const GiftCard = memo(function GiftCard({
   // Own wrapped gift on your turn: shown as unavailable (aria-disabled, still focusable) with a visible reason
   const pickLocked = isCurrentPlayer && Boolean(pickBlockReason);
   const pickReasonId = `gift-${gift.id}-pick-reason`;
+  const [imageError, setImageError] = useState(false);
+  // The opened card mounts in the same paint as the drumroll flag. Starting false
+  // shows the real gift for one frame, then the box, then the gift again.
+  const [isRevealing, setIsRevealing] = useState(
+    () => revealingGiftId === gift.id && !isWrapped,
+  );
+  const revealTimerRef = useRef(null);
   const isPickTarget = compact && (isWrapped || isRevealing) && isCurrentPlayer && (canPick || pickLocked);
   const pickIfAllowed = () => {
     if (canPick && !pickLocked) onPick(gift.id);
   };
-  const [imageError, setImageError] = useState(false);
-  const [isRevealing, setIsRevealing] = useState(false);
-  const revealTimerRef = useRef(null);
 
   // Handle reveal animation when revealingGiftId matches this gift
   useEffect(() => {

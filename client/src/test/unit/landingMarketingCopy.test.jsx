@@ -11,7 +11,14 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-import { formatPartyStatus, partyEntryButtonLabel } from '../../utils/partyUiCopy.js';
+import {
+  formatJoinedCount,
+  formatPartyListDate,
+  formatPartyStatus,
+  partyEntryButtonLabel,
+  partyHomeNextStep,
+  partyHomeRuleFacts,
+} from '../../utils/partyUiCopy.js';
 
 describe('landingMarketingCopy', () => {
   it('uses Copywriter\'s signed SEO description, hero subhead and empty state (party code)', () => {
@@ -72,5 +79,31 @@ describe('partyUiCopy', () => {
     expect(formatPartyStatus('ACTIVE')).toBe('In progress');
     expect(formatPartyStatus('CANCELLED')).toBe('Canceled');
     expect(partyEntryButtonLabel('ACTIVE')).toBe('Open game');
+  });
+
+  it('gives a single home card a next step, a timed date, and stored rules', () => {
+    const date = new Date(2026, 10, 15, 18, 30);
+    expect(partyHomeNextStep('LOBBY')).toMatch(/party code/);
+    expect(partyHomeNextStep('ACTIVE')).toMatch(/whose turn/);
+    expect(partyHomeNextStep('MYSTERY')).toBeNull();
+    expect(formatJoinedCount(1)).toBe('1 person joined');
+    expect(formatJoinedCount(4)).toBe('4 people joined');
+    expect(formatJoinedCount(undefined)).toBeNull();
+    expect(formatPartyListDate({ toDate: () => date })).toBe('Nov 15, 2026');
+    expect(formatPartyListDate({ toDate: () => date }, { withTime: true })).toBe(
+      date.toLocaleString('en-US', {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      }),
+    );
+    expect(partyHomeRuleFacts({ maxSteals: 3, returnToStart: false })).toEqual([
+      { label: 'Steal limit', value: '3' },
+      { label: 'Boomerang', value: 'Off' },
+    ]);
+    expect(partyHomeRuleFacts(undefined)).toEqual([]);
   });
 });

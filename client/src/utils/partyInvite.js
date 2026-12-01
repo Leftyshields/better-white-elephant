@@ -71,11 +71,12 @@ export async function joinPartyWithInviteToken(db, partyId, uid, token, particip
   await batch.commit();
 }
 
-/** Host removes a participant and frees the seat in the same batch (legacy parties have no counter). */
+/** Host removes a participant and frees the seat in the same batch (legacy parties have no counter).
+ *  The counter never drops below 1. A party already at that floor just loses the seat. */
 export async function removeParticipantSeat(db, party, participantId) {
   const batch = writeBatch(db);
   batch.delete(doc(db, 'parties', party.id, 'participants', participantId));
-  if (typeof party.participantCount === 'number') {
+  if (typeof party.participantCount === 'number' && party.participantCount > 1) {
     batch.update(doc(db, 'parties', party.id), { participantCount: increment(-1) });
   }
   await batch.commit();

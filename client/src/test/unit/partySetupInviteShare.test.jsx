@@ -131,10 +131,10 @@ describe('PartyLobby setup invite share', () => {
     expect(screen.getByRole('button', { name: PARTY_INVITE_COPY['host.share.link.copy_name'] })).toHaveTextContent(
       PARTY_INVITE_COPY['host.share.link.copy'],
     );
-    expect(screen.getByRole('button', { name: PARTY_INVITE_COPY['host.share.code.copy_name'] })).toHaveTextContent(
-      PARTY_INVITE_COPY['host.share.code.copy'],
-    );
-    expect(screen.getByRole('button', { name: 'Add Person' })).toBeInTheDocument();
+    const codeBtn = screen.getByRole('button', { name: PARTY_INVITE_COPY['host.share.code.copy_name'] });
+    expect(codeBtn.querySelector('svg')).toBeTruthy();
+    expect(code.compareDocumentPosition(codeBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Invite guest via email' })).toBeInTheDocument();
     expect(postPartyCodeMock).toHaveBeenCalledWith('share', { partyId: PARTY_ID });
   });
 
@@ -174,7 +174,8 @@ describe('PartyLobby setup invite share', () => {
 
   it('does not count the share block toward Add participants completion', async () => {
     renderHostLobby([{ id: HOST_UID, status: 'GOING', ready: false }]);
-    expect(await screen.findByText('1 of 4 complete')).toBeInTheDocument();
+    expect(await screen.findByText('1/4')).toBeInTheDocument();
+    expect(screen.getByText(/1 of 4 steps left/i)).toBeInTheDocument();
     expect(screen.getByText(/You need at least 2 players to start. You have 1/)).toBeInTheDocument();
   });
 
@@ -183,16 +184,20 @@ describe('PartyLobby setup invite share', () => {
       { id: HOST_UID, status: 'GOING', ready: false },
       { id: GUEST_UID, status: 'GOING', ready: false },
     ]);
-    expect(await screen.findByText('2 of 4 complete')).toBeInTheDocument();
+    expect(await screen.findByText('2/4')).toBeInTheDocument();
   });
 
-  it('keeps the banner Share Link, and does not put make-a-new-code on the inline block', async () => {
+  it('omits the banner Share Link; wizard copy controls are enough and rotate stays out of the inline block', async () => {
     renderHostLobby([{ id: HOST_UID, status: 'GOING', ready: false }]);
     const shareBlock = await screen.findByTestId('setup-invite-share');
-    expect(screen.getByRole('button', { name: 'Share Link' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Share Link' })).toBeNull();
     expect(shareBlock).not.toHaveTextContent(HOST_INVITE_ROTATE_CTA);
-    fireEvent.click(screen.getByRole('button', { name: 'Share Link' }));
-    expect(await screen.findByTestId('share-party-code')).toHaveTextContent('KX7P-4MRB');
+    expect(
+      screen.getByRole('button', { name: PARTY_INVITE_COPY['host.share.link.copy_name'] }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: PARTY_INVITE_COPY['host.share.code.copy_name'] }),
+    ).toBeInTheDocument();
   });
 
   it('shows the load_failed alert when the share route fails', async () => {
@@ -227,9 +232,8 @@ describe('PartySetupInviteShare copy actions', () => {
 
     fireEvent.click(screen.getByRole('button', { name: PARTY_INVITE_COPY['host.share.code.copy_name'] }));
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith('KX7P-4MRB'));
-    expect(screen.getByRole('button', { name: PARTY_INVITE_COPY['host.share.code.copy_name'] })).toHaveTextContent(
-      PARTY_INVITE_COPY['host.share.code.copy_done'],
-    );
+    const codeBtn = screen.getByRole('button', { name: PARTY_INVITE_COPY['host.share.code.copy_name'] });
+    expect(codeBtn.querySelector('svg')).toBeInTheDocument();
     expect(screen.getByText(PARTY_INVITE_COPY['host.share.code.copy_status'])).toHaveAttribute('aria-live', 'polite');
   });
 
@@ -272,7 +276,7 @@ describe('PartySetupInviteShare copy actions', () => {
       const fallback = await screen.findByTestId('setup-code-copy-failed');
       await waitFor(() => expect(fallback).toHaveTextContent(PARTY_INVITE_COPY['host.share.copy_failed']));
       expect(fallback).toHaveAttribute('aria-live', 'polite');
-      expect(codeBtn).toHaveTextContent(PARTY_INVITE_COPY['host.share.code.copy']);
+      expect(codeBtn.querySelector('svg')).toBeTruthy();
       expect(window.getSelection().toString()).toBe('KX7P-4MRB');
 
       const linkBtn = screen.getByRole('button', { name: PARTY_INVITE_COPY['host.share.link.copy_name'] });

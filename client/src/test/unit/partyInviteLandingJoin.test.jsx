@@ -349,7 +349,8 @@ describe('PartyInviteLanding join', () => {
     fireEvent.change(screen.getByLabelText(GUEST_JOIN_COPY.giftTitleLabel), { target: { value: 'Wool socks' } });
     expect(screen.getByText(GUEST_JOIN_COPY.readyLockedSeat)).toBeInTheDocument();
     const ready = screen.getByRole('button', { name: GUEST_JOIN_COPY.readyCta });
-    expect(ready).toBeDisabled();
+    // Seat retry is available on the landing — Ready stays clickable during the join wait.
+    expect(ready).toBeEnabled();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);

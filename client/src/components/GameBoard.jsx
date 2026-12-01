@@ -37,6 +37,7 @@ export function GameBoard({ partyId, onEndTurn }) {
   const { playTurnNotification, playSteal, playUnwrap, playVictory } = useGameSounds();
   const [userNames, setUserNames] = useState({});
   const [revealingGiftId, setRevealingGiftId] = useState(null);
+  const [shippingRefresh, setShippingRefresh] = useState(0);
   const prevIsMyTurnRef = useRef(false);
   const activePlayerRef = useRef(null);
   const [prizeImageError, setPrizeImageError] = useState(false);
@@ -226,6 +227,13 @@ export function GameBoard({ partyId, onEndTurn }) {
     
     prevIsMyTurnRef.current = isMyTurn;
   }, [gameState?.currentPlayerId, user?.uid, gameState?.phase, connected, playTurnNotification]);
+
+  useEffect(() => {
+    if (!socket) return undefined;
+    const onShared = () => setShippingRefresh((n) => n + 1);
+    socket.on('shipping-shared', onShared);
+    return () => socket.off('shipping-shared', onShared);
+  }, [socket]);
 
   // Listen for action_started events to trigger reveal animations and auto-scroll
   // CRITICAL: Only trigger "Drumroll" animation for PICK (Unwrap) events, not STEAL
@@ -422,6 +430,7 @@ export function GameBoard({ partyId, onEndTurn }) {
                   userNames={userNames}
                   winnerKnown={gameState?.phase === 'ENDED'}
                   isSelfWin={isSelfWin}
+                  refreshToken={shippingRefresh}
                 />
               </div>
             </div>
@@ -958,6 +967,7 @@ export function GameBoard({ partyId, onEndTurn }) {
                 userNames={userNames}
                 winnerKnown={gameState?.phase === 'ENDED'}
                 isSelfWin={isSelfWin}
+                refreshToken={shippingRefresh}
               />
             </div>
           </div>
@@ -1209,11 +1219,6 @@ export function GameBoard({ partyId, onEndTurn }) {
                     <div className="bg-indigo-500/20 text-indigo-300 text-xs font-semibold px-2 py-1 rounded-full border border-indigo-500/30">
                       {isBoomerangPhase ? 'Boomerang round' : 'Boomerang is on'}
                     </div>
-                    {!isBoomerangPhase && (
-                      <p className="text-xs text-indigo-200/90 leading-snug">
-                        You can swap even if you already have a gift.
-                      </p>
-                    )}
                   </div>
                 )}
               </div>

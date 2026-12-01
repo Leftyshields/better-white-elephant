@@ -137,7 +137,7 @@ describe('PartyShareModal', () => {
     const body = closeBtn.closest('.overflow-y-auto');
     expect(body).not.toBeNull();
     expect(body.className).toMatch(/min-h-0/);
-    expect(body.parentElement.className).toMatch(/max-h-\[90vh\]/);
+    expect(body.parentElement.className).toMatch(/max-h-\[min\(90vh,calc\(100vh-6rem\)\)\]/);
   });
 
   it('shows the load_failed alert when the share route fails', async () => {
