@@ -69,4 +69,25 @@ playwright/.cache/
 # Redis
 dump.rdb
 
+# Project Genesis (local dev only — do not commit)
+.cursor/
+.genome/
+.molecules/
+.ai/
+lib/
+instantiate.sh
+NOTICE
+scripts/build.js
+scripts/decision-log.js
+scripts/derive-expression-profiles.js
+scripts/genesis-run.js
+scripts/qa-genome.sh
+scripts/run-path.js
+scripts/verify-genesis.sh
+scripts/decision-log.test.js
+scripts/derive-expression-profiles.test.js
+scripts/genesis-run.test.js
+scripts/instantiate.test.js
+scripts/molecules-read_file.test.js
+
 

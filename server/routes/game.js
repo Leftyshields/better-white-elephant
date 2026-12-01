@@ -12,6 +12,7 @@ import { saveGameState, loadGameState, deleteGameState } from '../utils/game-sta
 import { saveShippingFulfillmentSnapshot } from '../utils/shipping-fulfillment-snapshot.js';
 import { fetchWinnerShippingAddressForSender } from '../utils/winner-shipping-address.js';
 import { validateGameStartGiftAssignment } from '../utils/game-start-validation.js';
+import { playersWithGiftsForStart } from '../utils/game-start-players.js';
 import { isPartyHostCaller } from '../lib/host-auth.js';
 
 const router = express.Router();
@@ -74,9 +75,12 @@ router.post('/start', async (req, res) => {
       ...giftConverter.fromFirestore(doc),
     }));
 
+    // Empty invite-link seats (GOING, no gift yet) must not block start or enter the turn order.
+    const { players, playerGifts } = playersWithGiftsForStart(participants, gifts);
+
     const startValidation = validateGameStartGiftAssignment({
-      goingParticipantIds: participants.map((p) => p.id),
-      gifts,
+      goingParticipantIds: players.map((p) => p.id),
+      gifts: playerGifts,
     });
     if (!startValidation.valid) {
       return res.status(400).json({
@@ -86,7 +90,7 @@ router.post('/start', async (req, res) => {
     }
 
     // Build turn order (randomly shuffled)
-    const turnOrder = participants
+    const turnOrder = players
       .map((p) => p.id)
       .sort(() => Math.random() - 0.5); // Random shuffle
 
@@ -114,8 +118,9 @@ router.post('/start', async (req, res) => {
       }
     }
 
-    // Initialize game state
-    const wrappedGifts = gifts.map((g) => g.id);
+    // Only gifts brought by people who are actually playing. A gift whose
+    // submitter already left must not sit in the wrapped pile.
+    const wrappedGifts = playerGifts.map((g) => g.id);
     const unwrappedGifts = new Map();
     const turnAction = new Map();
     turnOrder.forEach((playerId) => {
@@ -149,7 +154,7 @@ router.post('/start', async (req, res) => {
       history: [], // Initialize empty history array
       reactionCount: 0, // Initialize reaction count to track emoji reactions (hype level)
       // giftId -> submitterId so the engine can block picking your own wrapped gift
-      giftSubmitters: Object.fromEntries(gifts.map((g) => [g.id, g.submitterId])),
+      giftSubmitters: Object.fromEntries(playerGifts.map((g) => [g.id, g.submitterId])),
       stateVersion: Date.now(), // Add timestamp for state versioning to prevent stale updates
       updatedAt: new Date().toISOString(), // ISO timestamp for easy comparison
       turnStartedAt: new Date().toISOString(), // BUG-23: when the active turn began (host takeover clock)

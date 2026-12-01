@@ -49,9 +49,12 @@ async function scrapeAmazonWithApify(url) {
 
   try {
     const endpoint = `${APIFY_API_BASE}/acts/${APIFY_ACTOR_ID}/runs`;
+    // Actor expects Url objects, not bare strings. Prefer the short /dp/ASIN form when we can.
+    const asin = extractAmazonASIN(url);
+    const productUrl = asin ? `https://www.amazon.com/dp/${asin}` : url;
     const requestBody = {
-      categoryUrls: [url], // Try categoryUrls as array of strings (as error suggests)
-      maxItems: 1
+      categoryUrls: [{ url: productUrl }],
+      maxItems: 1,
     };
     console.log('[Apify] Starting actor run...');
     console.log('[Apify] Endpoint URL:', endpoint);

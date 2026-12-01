@@ -1,6 +1,5 @@
 /**
- * Button Component
- * Isolated component ready for Tailwind UI premium code
+ * Button Component — primary matches guest invite CTA; secondary is dark-surface friendly.
  */
 import { forwardRef } from 'react';
 
@@ -17,11 +16,13 @@ export const Button = forwardRef(function Button(
   ref,
 ) {
   const baseClasses =
-    'inline-flex items-center justify-center min-h-11 px-4 py-2 rounded-md font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950';
+    'inline-flex items-center justify-center min-h-11 px-4 py-2 rounded-md font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 disabled:opacity-50 disabled:cursor-not-allowed';
   const variants = {
-    primary: 'bg-blue-600 text-white hover:bg-blue-700 disabled:bg-gray-400',
-    secondary: 'bg-gray-200 text-gray-800 hover:bg-gray-300 disabled:bg-gray-100',
-    danger: 'bg-red-600 text-white hover:bg-red-700 disabled:bg-gray-400',
+    primary:
+      'bg-gradient-to-r from-indigo-600 to-purple-600 text-white hover:from-indigo-500 hover:to-purple-500 disabled:from-slate-600 disabled:to-slate-600',
+    secondary:
+      'bg-white/10 text-white border border-white/15 hover:bg-white/15 disabled:bg-white/5 disabled:text-slate-400',
+    danger: 'bg-red-600 text-white hover:bg-red-500 disabled:bg-slate-600',
   };
 
   return (
@@ -37,5 +38,3 @@ export const Button = forwardRef(function Button(
     </button>
   );
 });
-
-

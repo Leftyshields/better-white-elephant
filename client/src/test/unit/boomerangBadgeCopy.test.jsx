@@ -11,7 +11,7 @@ const gameBoardSource = readFileSync(
 describe('Boomerang badge copy', () => {
   it('uses a short badge and separate explanation text', () => {
     expect(gameBoardSource).toContain('Boomerang is on');
-    expect(gameBoardSource).toContain('You can swap even if you already have a gift.');
+    expect(gameBoardSource).not.toContain('You can swap even if you already have a gift.');
     expect(gameBoardSource).not.toMatch(/Boomerang is on: you can swap/i);
   });
 });

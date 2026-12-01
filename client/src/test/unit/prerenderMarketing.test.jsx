@@ -53,9 +53,12 @@ const PRERENDERED_DUPES = `<!doctype html>
 </html>`;
 
 describe('prerender marketing artifacts', () => {
-  it('points the Hosting catch-all rewrite at /app.html so app routes are not served the home prerender', () => {
-    const catchAll = (firebaseJson.hosting.rewrites ?? []).find((rule) => rule.source === '**');
-    expect(catchAll).toEqual({ source: '**', destination: '/app.html' });
+  it('rewrites only /profile and /party/:id to /app.html so unknown paths can 404', () => {
+    expect(firebaseJson.hosting.rewrites).toEqual([
+      { source: '/profile', destination: '/app.html' },
+      { regex: '^/party/[^/]+$', destination: '/app.html' },
+    ]);
+    expect((firebaseJson.hosting.rewrites ?? []).some((rule) => rule.source === '**')).toBe(false);
   });
 
   it('treats the untouched Vite shell as a valid app.html (empty #root, no H1)', () => {

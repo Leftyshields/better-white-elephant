@@ -2,6 +2,7 @@
  * Party Lobby Component
  */
 import { useState, useEffect, useId } from 'react';
+import { CheckCircleIcon } from '@heroicons/react/24/solid';
 import { useAuth } from '../hooks/useAuth.js';
 import { useParty } from '../hooks/useParty.js';
 import { lobbyGiftPotCount } from '../utils/giftPotCount.js';
@@ -45,6 +46,7 @@ import { PartyShareModal } from './PartyShareModal.jsx';
 import { PartySetupInviteShare } from './PartySetupInviteShare.jsx';
 import { GuestJoinCard } from './GuestJoinCard.jsx';
 import { hostFirstNameFromParty } from './PartyInviteLanding.jsx';
+import { committedLobbyGuests, isPendingLobbySeat } from '../utils/lobbyParticipants.js';
 
 export function PartyLobby({ partyId, onStartGame }) {
   const { user } = useAuth();
@@ -68,6 +70,8 @@ export function PartyLobby({ partyId, onStartGame }) {
   const [newPersonEmail, setNewPersonEmail] = useState('');
   const [addingPerson, setAddingPerson] = useState(false);
   const [showAddPeople, setShowAddPeople] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState(null);
+  const [removingPerson, setRemovingPerson] = useState(false);
   const [maxSteals, setMaxSteals] = useState(party?.config?.maxSteals ?? '');
   const [returnToStart, setReturnToStart] = useState(party?.config?.returnToStart ?? false);
   const [priceLimit, setPriceLimit] = useState(party?.config?.priceLimit ?? '');
@@ -373,10 +377,10 @@ export function PartyLobby({ partyId, onStartGame }) {
       return;
     }
 
-    // Check if all participants (except admin) are ready
-    const goingParticipants = participants.filter((p) => p.status === 'GOING' && p.id !== party?.adminId);
+    // Empty invite-link seats (opened link, never finished) do not block start.
+    const goingParticipants = committedLobbyGuests(participants, party?.adminId);
     const allReady = goingParticipants.length > 0 && goingParticipants.every((p) => p.ready === true);
-    
+
     if (!allReady) {
       alert('Everyone needs to be marked ready before you can start.');
       return;
@@ -468,6 +472,11 @@ export function PartyLobby({ partyId, onStartGame }) {
   };
 
   const handleAddPerson = async () => {
+    const name = newPersonName.trim();
+    if (!name) {
+      alert('Enter a name so your guest knows the invite is for them.');
+      return;
+    }
     if (!newPersonEmail.trim() || !newPersonEmail.includes('@')) {
       alert('Please enter a valid email address');
       return;
@@ -476,7 +485,6 @@ export function PartyLobby({ partyId, onStartGame }) {
     setAddingPerson(true);
     const emailLower = newPersonEmail.trim().toLowerCase();
     const inviteId = emailLower.replace(/[^a-z0-9]/g, '_');
-    const name = newPersonName.trim() || null;
 
     try {
       // Add/update them directly as GOING status
@@ -550,47 +558,64 @@ export function PartyLobby({ partyId, onStartGame }) {
     }
   };
 
-  const handleRemoveParticipant = async (participantId) => {
-    // Prevent admin from removing themselves
+  const openRemoveParticipant = (participantId) => {
     if (participantId === party?.adminId) {
       alert('You cannot remove yourself as the host.');
       return;
     }
-
-    if (!confirm('Are you sure you want to remove this participant?')) {
-      return;
-    }
-
-    try {
-      await removeParticipantSeat(db, party, participantId);
-      // Also delete their gift if they have one
-      const giftsSnapshot = await getDocs(
-        query(
-          collection(db, 'gifts'),
-          where('partyId', '==', partyId),
-          where('submitterId', '==', participantId)
-        )
-      );
-      
-      for (const giftDoc of giftsSnapshot.docs) {
-        await deleteDoc(doc(db, 'gifts', giftDoc.id));
-      }
-    } catch (error) {
-      console.error('Error removing participant:', error);
-      alert('Failed to remove participant: ' + error.message);
-    }
+    const nameState = rosterNameStates[participantId];
+    const label = nameState?.status === 'ready' && nameState.name?.trim()
+      ? nameState.name.trim()
+      : 'this participant';
+    const hasGift = gifts.some((gift) => gift.submitterId === participantId);
+    setRemoveTarget({
+      type: 'participant',
+      id: participantId,
+      title: `Remove ${label}?`,
+      body: hasGift
+        ? "They lose their seat and the gift they added. You can't undo this."
+        : "They lose their seat. You can't undo this.",
+    });
   };
 
-  const handleRemovePendingInvite = async (inviteId) => {
-    if (!confirm('Remove this person from the invite list?')) {
-      return;
-    }
+  const openRemovePendingInvite = (inviteId) => {
+    const invite = pendingInvites.find((item) => item.id === inviteId);
+    const label = invite?.name?.trim() || invite?.email?.trim() || 'this person';
+    setRemoveTarget({
+      type: 'invite',
+      id: inviteId,
+      title: `Remove ${label}?`,
+      body: "They come off the invite list. You can't undo this.",
+    });
+  };
 
+  const confirmRemovePerson = async () => {
+    if (!removeTarget || removingPerson) return;
+    setRemovingPerson(true);
     try {
-      await deleteDoc(doc(db, 'parties', partyId, 'pendingInvites', inviteId));
+      if (removeTarget.type === 'participant') {
+        await removeParticipantSeat(db, party, removeTarget.id);
+        const giftsSnapshot = await getDocs(
+          query(
+            collection(db, 'gifts'),
+            where('partyId', '==', partyId),
+            where('submitterId', '==', removeTarget.id)
+          )
+        );
+        for (const giftDoc of giftsSnapshot.docs) {
+          await deleteDoc(doc(db, 'gifts', giftDoc.id));
+        }
+      } else {
+        await deleteDoc(doc(db, 'parties', partyId, 'pendingInvites', removeTarget.id));
+      }
+      setRemoveTarget(null);
     } catch (error) {
-      console.error('Error removing invite:', error);
-      alert('Failed to remove: ' + error.message);
+      console.error('Error removing person:', error);
+      alert(removeTarget.type === 'participant'
+        ? 'Failed to remove participant: ' + error.message
+        : 'Failed to remove: ' + error.message);
+    } finally {
+      setRemovingPerson(false);
     }
   };
 
@@ -639,7 +664,7 @@ export function PartyLobby({ partyId, onStartGame }) {
     })() },
     { id: 'gift', label: 'Submit your gift', completed: !!userGift },
     { id: 'ready', label: 'All participants ready', completed: (() => {
-      const nonAdminParticipants = participants.filter((p) => p.status === 'GOING' && p.id !== party?.adminId);
+      const nonAdminParticipants = committedLobbyGuests(participants, party?.adminId);
       return nonAdminParticipants.length > 0 && nonAdminParticipants.every((p) => p.ready === true);
     })() },
   ] : [];
@@ -681,7 +706,7 @@ export function PartyLobby({ partyId, onStartGame }) {
 
   console.log('PartyLobby: Rendering content');
   return (
-    <div className="max-w-5xl mx-auto p-6 pt-24 space-y-6">
+    <div className="max-w-5xl mx-auto px-6 pb-6 pt-2 space-y-6">
       {/* Guests: one-screen join card (batch 2 item 4), the only guest ready control.
           First on the page so it sits where the invite landing showed it (no jump after the seat lands). */}
       {!isAdmin && party.status === 'LOBBY' && (
@@ -697,71 +722,72 @@ export function PartyLobby({ partyId, onStartGame }) {
         />
       )}
 
-      {/* Header */}
-      <div className="bg-gradient-to-r from-blue-600 to-purple-600 rounded-xl shadow-lg p-8 text-white">
-        <div className="flex justify-between items-start">
-          <div>
-        {party.title && (
-              <h1 className="text-4xl font-bold mb-2">{party.title}</h1>
-        )}
-            <p className="text-blue-100 text-lg">
-              {party.date?.toDate?.().toLocaleDateString('en-US', { 
-                weekday: 'long', 
-                year: 'numeric', 
-                month: 'long', 
-                day: 'numeric' 
-              }) || 'No date set'}
-        </p>
+      {/* Host lobby chrome. Guests in LOBBY only see the join card (it already names the party). */}
+      {(isAdmin || party.status !== 'LOBBY') && (
+        <>
+          <div className="w-full max-w-md mx-auto flex items-start justify-between gap-3 px-1">
+            <div className="min-w-0">
+              {party.title && (
+                <h1 className="text-xl sm:text-2xl font-bold text-white break-words">{party.title}</h1>
+              )}
+              <p className="text-sm text-slate-300">
+                {party.date?.toDate?.().toLocaleDateString('en-US', {
+                  weekday: 'long',
+                  year: 'numeric',
+                  month: 'long',
+                  day: 'numeric',
+                }) || 'No date set'}
+              </p>
+            </div>
+            {isAdmin && (
+              <PartyManagement party={party} />
+            )}
           </div>
-          {isAdmin && (
-            <div className="flex gap-2">
-              <PartyManagement party={party} participants={participants} pendingInvites={pendingInvites} />
-              <Button onClick={() => setShowShareModal(true)} variant="secondary" className="bg-white/20 hover:bg-white/30 text-white border-white/30">
-                Share Link
-              </Button>
-            </div>
-          )}
-        </div>
-      </div>
 
-      {/* Gift Pile Hero Section */}
-      <div className="bg-slate-900/80 backdrop-blur-xl border border-white/10 shadow-2xl rounded-2xl p-8 text-center">
-        <div className="flex justify-center items-center flex-wrap gap-2 mb-4">
-          {potCount > 0 ? (
-            Array.from({ length: potCount }, (_, index) => (
-              <span
-                key={index}
-                className="text-6xl -ml-4 first:ml-0 drop-shadow-lg transition-all hover:-translate-y-2"
-                style={{ zIndex: potCount - index }}
-              >
-                🎁
-              </span>
-            ))
-          ) : (
-            <div className="text-slate-500 text-lg py-8">
-              Waiting for gifts...
+          <div className="w-full max-w-md mx-auto bg-slate-900/80 backdrop-blur-xl border border-white/10 shadow-2xl rounded-2xl p-4 sm:p-6 text-center space-y-3">
+            <div className="flex justify-center items-center flex-wrap gap-4 min-h-12">
+              {potCount > 0 ? (
+                Array.from({ length: potCount }, (_, index) => (
+                  <span
+                    key={index}
+                    className="text-4xl drop-shadow-lg"
+                    aria-hidden="true"
+                  >
+                    🎁
+                  </span>
+                ))
+              ) : (
+                <p className="text-slate-400 text-sm py-2">Waiting for gifts…</p>
+              )}
             </div>
-          )}
-        </div>
-        <div className="text-2xl font-bold text-white">
-          {potCount} Gift{potCount !== 1 ? 's' : ''} in the Pot
-        </div>
-      </div>
+            <p className="text-base font-semibold text-white">
+              {potCount} gift{potCount !== 1 ? 's' : ''} submitted
+            </p>
+          </div>
+        </>
+      )}
 
-      {/* Host: Setup Progress - Collapsible Accordion */}
+      {/* Host setup — same card chrome as the guest Hiya-pal join card */}
       {isAdmin && (
-      <div className="bg-slate-900/80 backdrop-blur-xl border border-white/10 shadow-2xl rounded-2xl overflow-hidden">
-        <div className="p-6 border-b border-white/5">
-          <h2 className="text-2xl font-bold text-white mb-2">Setup Progress</h2>
-          <div className="flex items-center gap-4">
-            <div className="flex-1 bg-slate-800/50 rounded-full h-3 overflow-hidden">
-              <div 
-                className="bg-gradient-to-r from-blue-500 to-green-500 h-full transition-all duration-500 rounded-full"
+      <div className="w-full max-w-md mx-auto bg-slate-900/80 backdrop-blur-xl border border-white/10 shadow-2xl rounded-2xl overflow-hidden">
+        <div className="p-4 sm:p-6 border-b border-white/5 space-y-1">
+          <h2 className="text-xl sm:text-2xl font-bold text-white break-words">
+            {party.title ? `Hiya host, ${party.title} awaits` : 'Hiya host, your party awaits'}
+          </h2>
+          <p className="text-sm text-slate-300">
+            {completedSteps === totalSteps
+              ? "You're set. Start when you're ready."
+              : `${completedSteps} of ${totalSteps} steps left — tap a step to finish it.`}
+          </p>
+          <div className="flex items-center gap-3 pt-2">
+            <div className="flex-1 bg-slate-800/50 rounded-full h-2 overflow-hidden">
+              <div
+                className="bg-gradient-to-r from-indigo-500 to-purple-500 h-full transition-all duration-500 rounded-full"
                 style={{ width: `${progressPercentage}%` }}
               />
             </div>
-            <span className="text-sm font-semibold text-slate-300">
-              {completedSteps} of {totalSteps} complete
+            <span className="text-xs font-medium text-slate-400 tabular-nums">
+              {completedSteps}/{totalSteps}
             </span>
           </div>
         </div>
@@ -865,21 +891,17 @@ export function PartyLobby({ partyId, onStartGame }) {
                       )}
                     </div>
                   );
-                case 'participants':
+                case 'participants': {
                   if (!isAdmin) return null;
+                  const displayedInvites = filterVisiblePendingInvites(pendingInvites, participants);
+                  const rosterCount = participants.length + displayedInvites.length;
                   return (
-                    <div className="p-6">
-                      <div className="mb-4">
-                        <p className="text-slate-300 mb-4">
-                          {(() => {
-                            const displayedInvites = filterVisiblePendingInvites(pendingInvites, participants);
-                            const totalCount = participants.length + displayedInvites.length;
-                            return totalCount >= 2
-                              ? `Great! You have ${totalCount} participants.`
-                              : `You need at least 2 players to start. You have ${totalCount}.`;
-                          })()}
+                    <div className="p-6 space-y-5">
+                      {rosterCount < 2 && (
+                        <p className="text-sm text-slate-300">
+                          You need at least 2 players to start. You have {rosterCount}.
                         </p>
-                      </div>
+                      )}
 
                       <PartySetupInviteShare
                         invite={shareInvite.invite}
@@ -887,26 +909,27 @@ export function PartyLobby({ partyId, onStartGame }) {
                         link={shareInvite.link}
                       />
 
-                      <div className="mb-4">
+                      <div>
                         {!showAddPeople ? (
                           <Button
                             variant="secondary"
                             onClick={() => setShowAddPeople(true)}
-                            className="w-full sm:w-auto"
+                            className="w-full"
                           >
-                            Add Person
+                            Invite guest via email
                           </Button>
                         ) : (
                           <div className="space-y-3">
-            <Input
+                            <Input
                               id={addPersonNameInputId}
                               type="text"
-                              label="Name (optional)"
+                              label="Name"
+                              required
                               placeholder="John Doe"
                               value={newPersonName}
                               onChange={(e) => setNewPersonName(e.target.value)}
                             />
-                            <div className="flex gap-2">
+                            <div className="flex items-end gap-2">
                               <Input
                                 type="email"
                                 label="Email"
@@ -915,12 +938,12 @@ export function PartyLobby({ partyId, onStartGame }) {
                                 onChange={(e) => setNewPersonEmail(e.target.value)}
                                 className="flex-1"
                               />
-                              <div className="flex items-end gap-2">
+                              <div className="flex gap-2 mb-4">
                                 <Button
                                   onClick={handleAddPerson}
-                                  disabled={!newPersonEmail.trim() || !newPersonEmail.includes('@') || addingPerson}
+                                  disabled={!newPersonName.trim() || !newPersonEmail.trim() || !newPersonEmail.includes('@') || addingPerson}
                                 >
-                                  {addingPerson ? 'Adding...' : 'Add'}
+                                  {addingPerson ? 'Sending...' : 'Send invite'}
                                 </Button>
                                 <Button
                                   variant="secondary"
@@ -935,12 +958,14 @@ export function PartyLobby({ partyId, onStartGame }) {
                               </div>
                             </div>
                             <p className="text-xs text-slate-400">
-                              An email invite will be sent automatically, or they can use the share link.
+                              We&apos;ll email this guest a link to join.
                             </p>
                           </div>
                         )}
                       </div>
 
+                      <div className="space-y-3 border-t border-white/10 pt-4">
+                        <h3 className="text-sm font-medium text-white">Who&apos;s in</h3>
                       <div className="space-y-2 max-h-64 overflow-y-auto">
                         {participants.map((participant) => {
                           const isYou = participant.id === user?.uid;
@@ -968,18 +993,15 @@ export function PartyLobby({ partyId, onStartGame }) {
                                   </span>
                                 )}
                               </div>
-                              <div className="shrink-0 flex items-center gap-2">
+                              <div className="shrink-0 flex items-center">
                                 {!isAdminParticipant && (
-                                  <Button
-                                    variant="danger"
-                                    onClick={() => handleRemoveParticipant(participant.id)}
-                                    className="text-xs px-2 py-1"
+                                  <button
+                                    type="button"
+                                    onClick={() => openRemoveParticipant(participant.id)}
+                                    className="text-sm text-red-300 hover:text-red-200 px-2 py-1 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
                                   >
                                     Remove
-                                  </Button>
-                                )}
-                                {isAdminParticipant && (
-                                  <span className="text-xs text-slate-400">Cannot remove host</span>
+                                  </button>
                                 )}
                               </div>
                             </div>
@@ -1065,23 +1087,25 @@ export function PartyLobby({ partyId, onStartGame }) {
                                     Resend Email
                                   </Button>
                                 )}
-                                <Button
-                                  variant="danger"
-                                  onClick={() => handleRemovePendingInvite(invite.id)}
-                                  className="text-xs px-2 py-1"
+                                <button
+                                  type="button"
+                                  onClick={() => openRemovePendingInvite(invite.id)}
+                                  className="text-sm text-red-300 hover:text-red-200 px-2 py-1 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
                                 >
                                   Remove
-                                </Button>
+                                </button>
                               </div>
                             </div>
                           ))}
                       </div>
                       
-                      {participants.length === 0 && filterVisiblePendingInvites(pendingInvites, participants).length === 0 && (
-                        <p className="text-slate-400 text-center py-4">No one has joined yet. Send the share link, or add someone by email.</p>
+                      {participants.length === 0 && displayedInvites.length === 0 && (
+                        <p className="text-slate-400 text-center py-4">No guests yet.</p>
                       )}
+                      </div>
                     </div>
                   );
+                }
                 case 'gift':
                   return (
                     <div className="p-6">
@@ -1412,7 +1436,7 @@ export function PartyLobby({ partyId, onStartGame }) {
                   );
                 case 'ready':
                   if (isAdmin) {
-                    const nonAdminParticipants = participants.filter((p) => p.status === 'GOING' && p.id !== party?.adminId);
+                    const nonAdminParticipants = committedLobbyGuests(participants, party?.adminId);
                     const allReady = nonAdminParticipants.length > 0 && nonAdminParticipants.every((p) => p.ready === true);
                     const readyCount = nonAdminParticipants.filter((p) => p.ready === true).length;
                     const totalCount = nonAdminParticipants.length;
@@ -1450,11 +1474,12 @@ export function PartyLobby({ partyId, onStartGame }) {
                                 .filter((p) => p.status === 'GOING' && p.id !== party?.adminId)
                                 .map((participant) => {
                                   const isBot = userIsBot[participant.id] || participant.id.startsWith('bot_');
+                                  const pending = isPendingLobbySeat(participant, party?.adminId);
                                   const nameState = rosterNameStates[participant.id];
-            
-            return (
+
+                                  return (
                                     <div
-                key={participant.id}
+                                      key={participant.id}
                                       className={`flex items-center justify-between gap-2 min-w-0 p-3 rounded-lg ${
                                         isBot ? 'bg-purple-900/30 border border-purple-500/30' : 'bg-slate-800/50'
                                       }`}
@@ -1470,15 +1495,19 @@ export function PartyLobby({ partyId, onStartGame }) {
                                         </span>
                                       )}
                                       <span className={`shrink-0 px-3 py-1 rounded-full text-xs font-medium ${
-                        participant.ready === true
-                          ? 'bg-green-500/20 text-green-400 border border-green-500/30'
-                          : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                                        participant.ready === true
+                                          ? 'bg-green-500/20 text-green-400 border border-green-500/30'
+                                          : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
                                       }`}>
-                                        {participant.ready === true ? '✓ Ready' : 'Waiting...'}
-                    </span>
-                  </div>
-            );
-          })}
+                                        {participant.ready === true
+                                          ? '✓ Ready'
+                                          : pending
+                                            ? 'Still joining…'
+                                            : 'Waiting...'}
+                                      </span>
+                                    </div>
+                                  );
+                                })}
                             </div>
                             <Button
                               onClick={() => setShowShareModal(true)}
@@ -1553,115 +1582,115 @@ export function PartyLobby({ partyId, onStartGame }) {
       </div>
       )}
 
-      {/* Action Section (host start) */}
-      {party.status === 'LOBBY' && isAdmin && (
-        <div key="action-section" className="bg-slate-900/80 backdrop-blur-xl border border-white/10 shadow-2xl rounded-2xl p-8">
-          {isAdmin ? (
-            <>
-              {(() => {
-                const nonAdminParticipants = participants.filter((p) => p.status === 'GOING' && p.id !== party?.adminId);
-                const allReady = nonAdminParticipants.length > 0 && nonAdminParticipants.every((p) => p.ready === true);
-                const readyCount = nonAdminParticipants.filter((p) => p.ready === true).length;
-                const totalCount = nonAdminParticipants.length;
-                const displayedInvites = filterVisiblePendingInvites(pendingInvites, participants);
-                const totalParticipants = participants.length + displayedInvites.length;
-                
-                const hasGift = !!userGift;
-                const canStart = allReady && totalParticipants >= 2 && hasGift;
-                
-                return (
-                  <div className="text-center space-y-4">
-                    <h3 className="text-2xl font-bold text-white mb-2">Ready to Start?</h3>
-                    
-                    {!canStart && (
-                      <div className="bg-slate-950/50 rounded-lg p-4 mb-4 space-y-2 text-left">
-                        <p className="font-semibold text-white mb-2">Complete these steps to start:</p>
-                        <ul className="space-y-1 text-sm text-slate-300">
-                          <li className="flex items-center gap-2">
-                            {hasGift ? (
-                              <span className="text-green-400">✓</span>
-                            ) : (
-                              <span className="text-slate-500">○</span>
-                            )}
-                            <span className={hasGift ? 'text-slate-300' : ''}>Submit your gift</span>
-                          </li>
-                          <li className="flex items-center gap-2">
-                            {totalParticipants >= 2 ? (
-                              <span className="text-green-400">✓</span>
-                            ) : (
-                              <span className="text-slate-500">○</span>
-                            )}
-                            <span className={totalParticipants >= 2 ? 'text-slate-300' : ''}>
-                              Invite at least 2 participants {totalParticipants < 2 && `(currently: ${totalParticipants})`}
-                            </span>
-                          </li>
-                          {totalParticipants >= 2 && !allReady && totalCount > 0 && (
-                            <li className="flex items-center gap-2">
-                              <span className="text-amber-400">⏳</span>
-                              <span>Wait for all participants to be ready ({readyCount} of {totalCount} ready)</span>
-                            </li>
-                          )}
-                        </ul>
-                      </div>
+      {/* Host start — mirrors GuestJoinCard: one card, step pills, one primary CTA, one helper line */}
+      {party.status === 'LOBBY' && isAdmin && (() => {
+        const nonAdminParticipants = committedLobbyGuests(participants, party?.adminId);
+        const allReady = nonAdminParticipants.length > 0 && nonAdminParticipants.every((p) => p.ready === true);
+        const readyCount = nonAdminParticipants.filter((p) => p.ready === true).length;
+        const totalCount = nonAdminParticipants.length;
+        const displayedInvites = filterVisiblePendingInvites(pendingInvites, participants);
+        const hostPresent = participants.some((p) => p.id === party?.adminId && p.status === 'GOING');
+        const totalParticipants = (hostPresent ? 1 : 0) + totalCount + displayedInvites.length;
+        const hasGift = !!userGift;
+        const enoughPeople = totalParticipants >= 2;
+        const canStart = allReady && enoughPeople && hasGift;
+        const startSteps = [
+          { id: 'gift', label: 'Your gift', done: hasGift },
+          { id: 'people', label: 'Your guests', done: enoughPeople },
+          { id: 'ready', label: 'All ready', done: allReady && totalCount > 0 },
+        ];
+        const remaining = startSteps.filter((s) => !s.done).length;
+        const startCtaClass =
+          'inline-flex items-center justify-center gap-2 w-full min-h-12 px-4 py-3 rounded-md text-lg font-semibold text-white bg-gradient-to-r from-indigo-600 to-purple-600 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950';
+
+        return (
+          <section
+            key="action-section"
+            data-testid="host-start-card"
+            aria-labelledby="host-start-heading"
+            className="w-full max-w-md mx-auto mb-28 bg-slate-900/80 backdrop-blur-xl border border-white/10 shadow-2xl rounded-2xl p-4 sm:p-6 space-y-5"
+          >
+            <div className="space-y-1">
+              <h2 id="host-start-heading" className="text-xl sm:text-2xl font-bold text-white">
+                Ready to start?
+              </h2>
+              <p className="text-sm text-slate-300">
+                {canStart
+                  ? 'Everyone is in. Start when you are.'
+                  : remaining === 1
+                    ? '1 step left, then you can start.'
+                    : `${remaining} steps left before you can start.`}
+              </p>
+            </div>
+
+            <div>
+              <ol className="grid grid-cols-3 gap-2" aria-label="Start requirements">
+                {startSteps.map((step) => (
+                  <li
+                    key={step.id}
+                    data-done={step.done ? 'true' : 'false'}
+                    className={`flex items-center gap-1.5 min-h-11 px-2 rounded-lg border text-xs sm:text-sm leading-tight ${
+                      step.done
+                        ? 'border-green-500/40 bg-green-500/10 text-green-200'
+                        : 'border-white/10 bg-slate-950/40 text-slate-300'
+                    }`}
+                  >
+                    {step.done ? (
+                      <CheckCircleIcon className="w-5 h-5 shrink-0 text-green-400" aria-hidden="true" />
+                    ) : (
+                      <span className="w-5 h-5 shrink-0 rounded-full border-2 border-slate-500" aria-hidden="true" />
                     )}
-                    
-                    {canStart && (
-                      <div className="bg-green-500/10 border-2 border-green-500/30 rounded-lg p-4 mb-4">
-                        <p className="text-green-400 font-semibold mb-1">You&apos;re ready to start.</p>
-                        <p className="text-sm text-slate-300">All participants are ready and all requirements are met.</p>
-                      </div>
-                    )}
-                    
-                    {/* Mobile: Sticky Footer | Desktop: Inline Button */}
-                    <div className="md:inline-block w-full md:w-auto">
-                      {/* Mobile Sticky Footer */}
-                      <div className="md:hidden fixed bottom-6 left-4 right-4 z-50 backdrop-blur-xl bg-slate-900/80 p-4 rounded-2xl border border-white/10 shadow-2xl">
-                        <Button
-                          onClick={handleStartGame}
-                          disabled={!canStart}
-                          className={`w-full px-12 py-4 text-xl font-bold shadow-lg hover:shadow-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
-                            canStart ? 'shadow-[0_0_20px_rgba(168,85,247,0.5)]' : ''
-                          } ${allReady && canStart ? 'animate-pulse' : ''}`}
-                        >
-                          {canStart ? '🎮 Start Game' : 'Waiting...'}
-                        </Button>
-                        {canStart && (
-                          <p className="text-sm text-slate-300 text-center mt-3">
-                            Once you start, the game will begin and participants can start selecting gifts!
-                          </p>
-                        )}
-                      </div>
-                      {/* Desktop Inline Button */}
-                      <div className="hidden md:block text-center">
-                        <Button
-                          onClick={handleStartGame}
-                          disabled={!canStart}
-                          className={`px-12 py-4 text-xl font-bold shadow-lg hover:shadow-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
-                            canStart ? 'shadow-[0_0_20px_rgba(168,85,247,0.5)]' : ''
-                          } ${allReady && canStart ? 'animate-pulse' : ''}`}
-                        >
-                          {canStart ? '🎮 Start Game' : 'Waiting...'}
-                        </Button>
-                        {canStart && (
-                          <p className="text-sm text-slate-300 mt-3">
-                            Once you start, the game will begin and participants can start selecting gifts!
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                    
-                    {canStart && (
-                      <p className="text-sm text-slate-300 mt-3">
-                        Once you start, the game will begin and participants can start selecting gifts!
-                      </p>
-                    )}
-                  </div>
-                );
-              })()}
-            </>
-          ) : null}
-        </div>
-      )}
+                    <span>{step.label}</span>
+                  </li>
+                ))}
+              </ol>
+              {!allReady && enoughPeople && totalCount > 0 && (
+                <p className="mt-2 text-sm text-slate-400" role="status">
+                  {readyCount} of {totalCount} guest{totalCount === 1 ? '' : 's'} ready
+                </p>
+              )}
+            </div>
+
+            {canStart && (
+              <p className="flex items-start gap-2 text-base text-green-300" role="status" aria-live="polite">
+                <CheckCircleIcon className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>You&apos;re clear to start the game.</span>
+              </p>
+            )}
+
+            <div className="space-y-2">
+              {/* Mobile sticky CTA — helper lives once below, not again here */}
+              <div className="md:hidden fixed bottom-6 left-4 right-4 z-50">
+                <button
+                  type="button"
+                  onClick={handleStartGame}
+                  disabled={!canStart}
+                  className={`${startCtaClass} shadow-2xl border border-white/10`}
+                >
+                  {canStart ? 'Start game' : 'Waiting…'}
+                </button>
+              </div>
+              <div className="hidden md:block">
+                <button
+                  type="button"
+                  onClick={handleStartGame}
+                  disabled={!canStart}
+                  className={startCtaClass}
+                >
+                  {canStart ? 'Start game' : 'Waiting…'}
+                </button>
+              </div>
+              {canStart && (
+                <p className="text-sm text-slate-400">
+                  Once you start, everyone can begin picking gifts.
+                </p>
+              )}
+              {/* Spacer so sticky CTA does not cover the helper on small screens */}
+              <div className="md:hidden h-16" aria-hidden="true" />
+            </div>
+          </section>
+        );
+      })()}
 
       <PartyShareModal
         isOpen={showShareModal}
@@ -1670,6 +1699,36 @@ export function PartyLobby({ partyId, onStartGame }) {
         isGoogleHost={isGoogleHost}
         share={shareInvite}
       />
+
+      <Modal
+        isOpen={Boolean(removeTarget)}
+        onClose={() => {
+          if (!removingPerson) setRemoveTarget(null);
+        }}
+        title={removeTarget?.title}
+        titleId="lobby-remove-person-title"
+      >
+        <p className="text-sm text-slate-300 mb-6">{removeTarget?.body}</p>
+        <div className="flex gap-3 justify-end">
+          <Button
+            type="button"
+            autoFocus
+            disabled={removingPerson}
+            onClick={() => setRemoveTarget(null)}
+            className="text-slate-400 hover:text-white bg-transparent border border-slate-700 hover:border-slate-600"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="danger"
+            disabled={removingPerson}
+            onClick={confirmRemovePerson}
+          >
+            Remove
+          </Button>
+        </div>
+      </Modal>
 
       {/* Email Invite Modal */}
       <Modal

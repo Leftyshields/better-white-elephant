@@ -153,12 +153,20 @@ function mergeGifts(firestoreGifts, gameState) {
     ? new Map(gameState.unwrappedGifts) 
     : new Map();
   
+  // A loaded game names the gifts that are actually in play. Anything else in
+  // Firestore (a gift whose person already left) is not wrapped and not opened.
+  const gameHasGiftLists = Array.isArray(gameState?.wrappedGifts) || Array.isArray(gameState?.unwrappedGifts);
+
   // Start with Firestore metadata (Base Layer)
   if (firestoreGifts && Array.isArray(firestoreGifts)) {
     firestoreGifts.forEach(gift => {
+      const isWrapped = wrappedGifts.includes(gift.id);
+      if (gameHasGiftLists && !isWrapped && !unwrappedGiftsMap.has(gift.id)) {
+        return;
+      }
       merged[gift.id] = {
         ...gift, // Base Layer: id, title, image, url, price, submitterId, partyId
-        isWrapped: wrappedGifts.includes(gift.id),
+        isWrapped,
         ownerId: null,
         stealCount: 0,
         isFrozen: false,

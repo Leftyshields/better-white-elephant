@@ -286,6 +286,14 @@ describe('joins: invite token, LOBBY only, 30-seat cap', () => {
     await assertSucceeds(removeParticipantSeat(db, { id: PARTY_ID, participantCount: 2 }, GUEST_ID));
     assertCount(await readCount(), 1);
   });
+
+  it('host can remove a guest when the counter is already at 1, and the counter stays at 1', async () => {
+    await seedParty({ participantCount: 1 });
+    await seed({ [`parties/${PARTY_ID}/participants/${GUEST_ID}`]: SEAT });
+    const db = googleDb(HOST_ID);
+    await assertSucceeds(removeParticipantSeat(db, { id: PARTY_ID, participantCount: 1 }, GUEST_ID));
+    assertCount(await readCount(), 1);
+  });
 });
 
 describe('private/invite and joinProofs access', () => {

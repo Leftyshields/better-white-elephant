@@ -144,7 +144,14 @@ describe('Home phone create button (P1 #7a)', () => {
     await screen.findByText('Office Swap');
     expect(screen.queryByPlaceholderText(SIGNED_IN_COPY.partyPlaceholder)).toBeNull();
     fireEvent.click(phoneCreateButton());
-    expect(await screen.findByPlaceholderText(SIGNED_IN_COPY.partyPlaceholder)).toBeInTheDocument();
+    const title = await screen.findByPlaceholderText(SIGNED_IN_COPY.partyPlaceholder);
+    const date = screen.getByLabelText(/Party Date/i);
+    const submit = screen.getByRole('button', { name: SIGNED_IN_COPY.createSubmit });
+    expect(title).toBeRequired();
+    expect(date).not.toBeRequired();
+    expect(submit).toBeDisabled();
+    fireEvent.change(title, { target: { value: 'Office swap' } });
+    expect(submit).toBeEnabled();
   });
 
   it('does not render for an anonymous user with parties', async () => {

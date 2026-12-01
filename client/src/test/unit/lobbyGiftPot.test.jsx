@@ -148,15 +148,12 @@ describe('PartyLobby gift pot (G25 + G26)', () => {
     expect(usePartyMock).toHaveBeenCalledWith(PARTY_ID, GUEST_UID);
   });
 
-  it('host and guest see the same count (host gift included)', () => {
-    const host = renderAs(HOST_UID, { participants: party3, gifts: [{ id: 'gh', submitterId: HOST_UID }] });
-    expect(screen.getByText('2 Gifts in the Pot')).toBeInTheDocument();
-    host.unmount();
-    renderAs(GUEST_UID, { participants: party3 });
-    expect(screen.getByText('2 Gifts in the Pot')).toBeInTheDocument();
+  it('host sees the pot count including their own gift', () => {
+    renderAs(HOST_UID, { participants: party3, gifts: [{ id: 'gh', submitterId: HOST_UID }] });
+    expect(screen.getByText('2 gifts submitted')).toBeInTheDocument();
   });
 
-  it('a guest undoing Ready keeps the count', () => {
+  it('LOBBY guests only see the join card — no duplicate pot under it', () => {
     renderAs(GUEST_UID, {
       participants: [
         seat(HOST_UID, { hasGift: true, giftId: 'gh' }),
@@ -164,18 +161,23 @@ describe('PartyLobby gift pot (G25 + G26)', () => {
       ],
       gifts: [{ id: 'mine', submitterId: GUEST_UID }],
     });
-    expect(screen.getByText('2 Gifts in the Pot')).toBeInTheDocument();
+    expect(screen.getByTestId('guest-join-card')).toBeInTheDocument();
+    expect(screen.queryByText(/Gift(?:s)? submitted/i)).toBeNull();
+    expect(screen.queryByText('Waiting for gifts...')).toBeNull();
   });
 
-  it('says "1 Gift in the Pot" for one gift', () => {
-    renderAs(GUEST_UID, { participants: [seat(HOST_UID, { hasGift: true, giftId: 'gh' }), seat(GUEST_UID)] });
-    expect(screen.getByText('1 Gift in the Pot')).toBeInTheDocument();
+  it('says "1 gift submitted" for one gift on the host lobby', () => {
+    renderAs(HOST_UID, {
+      participants: [seat(HOST_UID, { hasGift: true, giftId: 'gh' }), seat(GUEST_UID)],
+      gifts: [{ id: 'gh', submitterId: HOST_UID }],
+    });
+    expect(screen.getByText('1 gift submitted')).toBeInTheDocument();
   });
 
-  it('shows the existing empty state with no gifts', () => {
-    renderAs(GUEST_UID, { participants: [seat(HOST_UID), seat(GUEST_UID)] });
-    expect(screen.getByText('Waiting for gifts...')).toBeInTheDocument();
-    expect(screen.getByText('0 Gifts in the Pot')).toBeInTheDocument();
+  it('shows the existing empty state with no gifts on the host lobby', () => {
+    renderAs(HOST_UID, { participants: [seat(HOST_UID), seat(GUEST_UID)] });
+    expect(screen.getByText('Waiting for gifts…')).toBeInTheDocument();
+    expect(screen.getByText('0 gifts submitted')).toBeInTheDocument();
   });
 
   it('repairs my own stale seat link once my gift has loaded, and only my seat', async () => {

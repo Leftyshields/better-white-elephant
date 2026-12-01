@@ -66,9 +66,9 @@ describe('shared UI a11y classes', () => {
     expect(buttonSource).toContain('focus-visible:ring-purple-500');
   });
 
-  it('Party Management status selects meet minimum tap height', () => {
-    expect(partyManagement).toMatch(/<select[\s\S]*min-h-11/);
+  it('Party Management fields keep the lighter placeholder treatment', () => {
     expect(partyManagement).toContain('placeholder:text-slate-400');
+    expect(partyManagement).not.toContain('Guests');
   });
 });
 

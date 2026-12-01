@@ -57,9 +57,10 @@ describe('Firebase Hosting cache headers (G15)', () => {
     );
   });
 
-  it('rewrites unmatched app routes to /app.html, not the prerendered home page', () => {
+  it('rewrites only /profile and /party/:id to /app.html, not unknown paths', () => {
     expect(firebaseJson.hosting.rewrites).toEqual([
-      { source: '**', destination: '/app.html' },
+      { source: '/profile', destination: '/app.html' },
+      { regex: '^/party/[^/]+$', destination: '/app.html' },
     ]);
   });
 

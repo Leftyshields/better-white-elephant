@@ -9,6 +9,8 @@ import {
   hostCanDeletePartyFromHome,
   homeDeletePartyTitle,
   HOME_DELETE_PARTY_COPY,
+  HOME_PARTY_CANCELED_NOTICE,
+  HOME_PARTY_NOTICE_CANCELED,
 } from '../../utils/partyUiCopy.js';
 
 const mockUser = { uid: 'host-uid', email: 'host@example.com' };
@@ -23,6 +25,31 @@ const partyFixtures = [
 const { onSnapshot } = vi.hoisted(() => ({
   onSnapshot: vi.fn(),
 }));
+
+vi.mock('framer-motion', async () => {
+  const React = await import('react');
+  const motionTag = (Tag) =>
+    React.forwardRef(({ children, ...props }, ref) => {
+      const {
+        initial: _i,
+        animate: _a,
+        exit: _e,
+        transition: _t,
+        layout: _l,
+        ...rest
+      } = props;
+      return React.createElement(Tag, { ...rest, ref }, children);
+    });
+  return {
+    // Passthrough only — do not invoke onExitComplete (avoids setState loops in tests).
+    AnimatePresence: ({ children }) => children,
+    motion: {
+      div: motionTag('div'),
+      p: motionTag('p'),
+    },
+    useReducedMotion: () => true,
+  };
+});
 
 vi.mock('../../hooks/useAuth.js', () => ({
   useAuth: () => ({
@@ -85,10 +112,10 @@ function stubAdminPartiesSnapshot() {
   });
 }
 
-function renderSignedInHome() {
+function renderSignedInHome(initialEntries = ['/']) {
   return render(
     <HelmetProvider>
-      <MemoryRouter initialEntries={['/']}>
+      <MemoryRouter initialEntries={initialEntries}>
         <PartyModalProvider>
           <Home />
         </PartyModalProvider>
@@ -186,7 +213,7 @@ describe('Home party delete control', () => {
     fireEvent.click(screen.getByRole('button', { name: HOME_DELETE_PARTY_COPY.confirm }));
 
     await waitFor(() => {
-      expect(screen.getByRole('status')).toHaveTextContent(HOME_DELETE_PARTY_COPY.error);
+      expect(screen.getByRole('alert')).toHaveTextContent(HOME_DELETE_PARTY_COPY.error);
     });
     expect(screen.getByText('Party Ended Test')).toBeInTheDocument();
     expect(deleteDoc).toHaveBeenCalledTimes(1);
@@ -222,6 +249,17 @@ describe('Home party delete control', () => {
     expect(deleteDoc).not.toHaveBeenCalled();
     expect(screen.getByText('Party Ended Test')).toBeInTheDocument();
   });
+
+  it('shows the existing Home status line after cancel lands with notice state', async () => {
+    renderSignedInHome([
+      { pathname: '/', state: { homePartyNotice: HOME_PARTY_NOTICE_CANCELED } },
+    ]);
+
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent(HOME_PARTY_CANCELED_NOTICE);
+    });
+    expect(window.alert).not.toHaveBeenCalled();
+  });
 });
 
 describe('HOME_DELETE_PARTY_COPY', () => {
@@ -237,5 +275,7 @@ describe('HOME_DELETE_PARTY_COPY', () => {
       success: 'Party deleted.',
       error: "Couldn't delete the party. Try again.",
     });
+    expect(HOME_PARTY_CANCELED_NOTICE).toBe('Party canceled.');
+    expect(HOME_PARTY_NOTICE_CANCELED).toBe('canceled');
   });
 });
