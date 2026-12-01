@@ -5,7 +5,7 @@
 import { Helmet } from 'react-helmet-async';
 import { SITE_ORIGIN } from '../seo/marketingRoutes.js';
 
-const DEFAULT_IMAGE = '/og-image.png';
+const DEFAULT_IMAGE = '/og-image.png?v=2';
 
 export function SEO({ title, description, image, url, jsonLd, robots }) {
   const fullTitle = title ? `${title} | StealOrReveal` : 'StealOrReveal';
@@ -35,6 +35,9 @@ export function SEO({ title, description, image, url, jsonLd, robots }) {
       <meta property="og:title" content={title || 'StealOrReveal'} />
       <meta property="og:description" content={description} />
       <meta property="og:image" content={fullImage} />
+      <meta property="og:image:width" content="1200" />
+      <meta property="og:image:height" content="630" />
+      <meta property="og:image:alt" content="Three wrapped gifts and the StealOrReveal name." />
       <meta property="og:url" content={fullUrl} />
       <meta property="og:type" content="website" />
       <meta property="og:site_name" content="StealOrReveal" />
