@@ -9,7 +9,7 @@
     "redirects": [
       {
         "source": "/holiday",
-        "destination": "/?utm_source=linkedin&utm_medium=social&utm_campaign=holiday2026",
+        "destination": "/?utm_source=linkedin&utm_medium=social&utm_campaign=holiday2026&v=3",
         "type": 302
       }
     ],

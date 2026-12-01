@@ -5,7 +5,7 @@
 import { Helmet } from 'react-helmet-async';
 import { SITE_ORIGIN } from '../seo/marketingRoutes.js';
 
-const DEFAULT_IMAGE = '/og-image.png?v=2';
+const DEFAULT_IMAGE = '/og-card.png';
 
 export function SEO({ title, description, image, url, jsonLd, robots }) {
   const fullTitle = title ? `${title} | StealOrReveal` : 'StealOrReveal';

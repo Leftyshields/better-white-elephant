@@ -6,7 +6,7 @@ export function organizationJsonLd() {
     '@type': 'Organization',
     name: 'StealOrReveal',
     url: SITE_ORIGIN,
-    logo: `${SITE_ORIGIN}/og-image.png`,
+    logo: `${SITE_ORIGIN}/og-card.png`,
   };
 }
 
