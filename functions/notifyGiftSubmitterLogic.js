@@ -80,7 +80,8 @@ export async function notifyGiftSubmittersForPartyShipping(db, params) {
   const winnerDisplayName = hostDisplayNameForInvite(userId, winnerDoc.data() ?? {});
   const html = buildGiftSubmitterNotifyHtml({
     winnerDisplayName,
-    shippingAddressJson: JSON.stringify(shippingAddress, null, 2),
+    winnerUid: userId,
+    shippingAddress,
   });
   const resendClient = getResend();
   const fromEmail = resolveFromEmail();

@@ -210,18 +210,36 @@ export function buildGiftSubmitterNoAddressOpening(winnerDisplayName, winnerUid)
   return `${name} ended up with your gift.`;
 }
 
-export function buildGiftSubmitterNotifyHtml({ winnerDisplayName, shippingAddressJson }) {
-  const safeName = escapeHtml(winnerDisplayName);
-  const safeAddress = escapeHtml(shippingAddressJson);
+/** Postal lines for the giver email. The typed ship-to name is the first line, not the account id. */
+export function formatShippingAddressLines(address) {
+  if (!address || typeof address !== 'object') return [];
+  const text = (value) => (typeof value === 'string' ? value.trim() : '');
+  const lines = [];
+  const name = text(address.name);
+  const street = text(address.street);
+  if (name) lines.push(name);
+  if (street) lines.push(street);
+  const region = [text(address.state), text(address.zip)].filter(Boolean).join(' ');
+  const cityLine = [text(address.city), region].filter(Boolean).join(', ');
+  if (cityLine) lines.push(cityLine);
+  const country = text(address.country);
+  if (country) lines.push(country);
+  return lines;
+}
+
+export function buildGiftSubmitterNotifyHtml({ winnerDisplayName, winnerUid, shippingAddress }) {
+  const opening = buildGiftSubmitterNoAddressOpening(winnerDisplayName, winnerUid);
+  const addressHtml = formatShippingAddressLines(shippingAddress)
+    .map((line) => `<p style="margin: 0 0 4px 0;">${escapeHtml(line)}</p>`)
+    .join('');
 
   return `
               <h1>Shipping Address</h1>
-              <p>The winner of your gift has provided their shipping address:</p>
-              <div style="background-color: #f3f4f6; padding: 16px; border-radius: 6px; margin: 16px 0;">
-                <p><strong>${safeName}</strong></p>
-                <pre style="white-space: pre-wrap; font-family: sans-serif;">${safeAddress}</pre>
-              </div>
+              <p>${escapeHtml(opening)}</p>
               <p>Please ship the gift to this address.</p>
+              <div style="background-color: #f3f4f6; padding: 16px; border-radius: 6px; margin: 16px 0;">
+                ${addressHtml}
+              </div>
             `;
 }
 

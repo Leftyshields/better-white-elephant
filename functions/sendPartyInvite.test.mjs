@@ -28,14 +28,45 @@ import {
 import { pickDisplayName } from './lib/display-names.js';
 import { handleSendPartyInviteRequest } from './sendPartyInviteHandler.js';
 
-test('buildGiftSubmitterNotifyHtml escapes winner display name and address body', () => {
+test('buildGiftSubmitterNotifyHtml formats the address and hides a Player id', () => {
   const html = buildGiftSubmitterNotifyHtml({
-    winnerDisplayName: '<img src=x onerror=alert(1)>',
-    shippingAddressJson: '{"line1":"</pre><script>"}',
+    winnerDisplayName: 'Player 2yyBldvk',
+    winnerUid: '2yyBldvkYmYymaQiCGFJ25HuBhJ2',
+    shippingAddress: {
+      name: '<img src=x onerror=alert(1)>',
+      street: '123 main street',
+      city: 'Lido',
+      state: 'KY',
+      zip: '12345',
+      country: 'USA',
+    },
   });
-  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(html, /Someone ended up with your gift\./);
+  assert.doesNotMatch(html, /Player 2yyBldvk/);
   assert.doesNotMatch(html, /<img src=x/);
-  assert.match(html, /&lt;\/pre&gt;&lt;script&gt;/);
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(html, /123 main street/);
+  assert.match(html, /Lido, KY 12345/);
+  assert.match(html, /USA/);
+  assert.doesNotMatch(html, /\{/);
+});
+
+test('buildGiftSubmitterNotifyHtml names a real winner', () => {
+  const html = buildGiftSubmitterNotifyHtml({
+    winnerDisplayName: 'Joey',
+    winnerUid: '2yyBldvkYmYymaQiCGFJ25HuBhJ2',
+    shippingAddress: {
+      name: 'Brian SHields',
+      street: '123 main street',
+      city: 'Lido',
+      state: 'KY',
+      zip: '12345',
+      country: 'USA',
+    },
+  });
+  assert.match(html, /Joey ended up with your gift\./);
+  assert.match(html, /Brian SHields/);
+  assert.match(html, /Lido, KY 12345/);
 });
 
 test('copywriter strings for invalidPartyId, missingFields, and server error', () => {
