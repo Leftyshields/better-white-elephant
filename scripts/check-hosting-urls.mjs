@@ -93,6 +93,15 @@ async function runAssertions(origin) {
     }
   }
 
+  const holiday = await request(`${origin}/holiday`);
+  if (holiday.status !== 302) {
+    fail(`GET /holiday expected 302, got ${holiday.status}`);
+    failed += 1;
+  } else if (!holiday.location || !holiday.location.includes('utm_source=linkedin&utm_medium=social&utm_campaign=holiday2026')) {
+    fail(`GET /holiday should redirect to the LinkedIn campaign, got ${holiday.location}`);
+    failed += 1;
+  }
+
   const extraOk = ['/terms', '/privacy', '/contact', '/robots.txt', '/sitemap.xml'];
   for (const path of extraOk) {
     const res = await request(`${origin}${path}`);
