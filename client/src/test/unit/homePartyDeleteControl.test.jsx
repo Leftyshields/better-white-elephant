@@ -213,7 +213,7 @@ describe('Home party delete control', () => {
     fireEvent.click(screen.getByRole('button', { name: HOME_DELETE_PARTY_COPY.confirm }));
 
     await waitFor(() => {
-      expect(screen.getByRole('status')).toHaveTextContent(HOME_DELETE_PARTY_COPY.error);
+      expect(screen.getByRole('alert')).toHaveTextContent(HOME_DELETE_PARTY_COPY.error);
     });
     expect(screen.getByText('Party Ended Test')).toBeInTheDocument();
     expect(deleteDoc).toHaveBeenCalledTimes(1);
