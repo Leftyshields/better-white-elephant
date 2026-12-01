@@ -15,6 +15,7 @@ import { SimulationControls } from '../components/dev/SimulationControls.jsx';
 import { ReactionBar } from '../components/ReactionBar.jsx';
 import { ReactionOverlay } from '../components/ReactionOverlay.jsx';
 import { GiftToSendCard } from '../components/GiftToSendCard.jsx';
+import { ShippingAddressSection } from '../components/ShippingAddressSection.jsx';
 import { GiftIcon } from '@heroicons/react/24/outline';
 import confetti from 'canvas-confetti';
 import { apiRequest } from '../utils/api.js';
@@ -98,6 +99,7 @@ export function GameRoom({ partyId }) {
   const [batchStatus, setBatchStatus] = useState('idle');
   const [batchSettledKey, setBatchSettledKey] = useState('');
   const [revealingGiftId, setRevealingGiftId] = useState(null);
+  const [shippingRefresh, setShippingRefresh] = useState(0);
   const [prizeImageError, setPrizeImageError] = useState(false);
   const prevIsMyTurnRef = useRef(false);
   const hudRef = useRef(null);
@@ -159,6 +161,13 @@ export function GameRoom({ partyId }) {
     
     prevIsMyTurnRef.current = isMyTurn;
   }, [derived.isMyTurn, state.status, playTurnNotification]);
+
+  useEffect(() => {
+    if (!socket) return undefined;
+    const onShared = () => setShippingRefresh((n) => n + 1);
+    socket.on('shipping-shared', onShared);
+    return () => socket.off('shipping-shared', onShared);
+  }, [socket]);
 
   // Listen for action_started events to trigger reveal animations and auto-scroll
   // CRITICAL: Only trigger "Drumroll" animation for PICK (Unwrap) events, not STEAL
@@ -416,8 +425,12 @@ export function GameRoom({ partyId }) {
     );
   }
 
+  // A finished game is read from the party, not the live socket. Waiting on the
+  // connection here leaves the end screen stuck on the empty cards.
+  const gameIsOver = state.status === 'FINISHED' || party?.status === 'ENDED';
+
   // Loading state
-  if (state.status === 'LOBBY' || !state.ui.isSocketConnected) {
+  if (!gameIsOver && (state.status === 'LOBBY' || !state.ui.isSocketConnected)) {
     if (gameLoadTimedOut && isWaitingForLiveGame) {
       return (
         <>
@@ -581,6 +594,13 @@ export function GameRoom({ partyId }) {
             </div>
           )}
 
+          {/* Per-game shipping address: the winner shares it here. The sender waits on their card. */}
+          {myPrize && myPrize.submitterId !== user?.uid && !isSelfWin && (
+            <div className="mb-12">
+              <ShippingAddressSection partyId={partyId} />
+            </div>
+          )}
+
           {/* What You Need to Send Section */}
           {myObligation && (
             <div className="mb-12">
@@ -600,6 +620,7 @@ export function GameRoom({ partyId }) {
                   winnerName={getWinnerName(obligationWinnerId)}
                   winnerKnown={obligationWinnerKnown}
                   isSelfWin={isSelfWin}
+                  refreshToken={shippingRefresh}
                 />
               </div>
             </div>
@@ -688,11 +709,6 @@ export function GameRoom({ partyId }) {
                     <div className="bg-indigo-500/20 text-indigo-300 text-xs font-semibold px-2 py-1 rounded-full border border-indigo-500/30">
                       {isBoomerangPhaseForUi ? 'Boomerang round' : 'Boomerang is on'}
                     </div>
-                    {!isBoomerangPhaseForUi && (
-                      <p className="text-xs text-indigo-200/90 leading-snug">
-                        You can swap even if you already have a gift.
-                      </p>
-                    )}
                   </div>
                 )}
               </div>

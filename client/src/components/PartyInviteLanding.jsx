@@ -46,9 +46,6 @@ export function PartyInviteLanding({ partyId, onJoinBusyChange }) {
   const joinUserRef = useRef(null);
   const [joinUser, setJoinUser] = useState(null);
   const timeoutAbortRef = useRef(null);
-  if (timeoutAbortRef.current == null) {
-    timeoutAbortRef.current = new AbortController();
-  }
   const [seatWriteSlow, setSeatWriteSlow] = useState(false);
   // A visitor who already has a session may already hold a seat (a host opening their own party,
   // or a guest coming back). Show the skeleton until that check is done instead of a guest card.
@@ -87,8 +84,11 @@ export function PartyInviteLanding({ partyId, onJoinBusyChange }) {
     };
   }, [partyId]);
 
+  // Fresh AbortController per mount. A render-time controller aborted by Strict Mode's effect
+  // cleanup left every later withTimeout call instantly Cancelled — Ready stuck on "Saving your spot...".
   useEffect(() => {
-    const controller = timeoutAbortRef.current;
+    const controller = new AbortController();
+    timeoutAbortRef.current = controller;
     return () => {
       controller.abort();
     };
@@ -97,7 +97,7 @@ export function PartyInviteLanding({ partyId, onJoinBusyChange }) {
   // Background seat: starts as soon as the party is known. Never mints an anonymous account for a
   // party that can't be joined (started, cancelled, or no token in the link). A hung write is
   // given the same 10s deadline as gift lookup and ready-save; the card then offers a retry.
-  const timeoutOpts = () => ({ signal: timeoutAbortRef.current.signal });
+  const timeoutOpts = () => ({ signal: timeoutAbortRef.current?.signal });
   const timed = (promise) => withTimeout(promise, REQUEST_TIMEOUT_MS, timeoutOpts());
 
   const writeSeat = async (sessionUser) => {
@@ -181,7 +181,7 @@ export function PartyInviteLanding({ partyId, onJoinBusyChange }) {
   };
 
   useEffect(() => {
-    if (!partyInfo || authLoading || seatStartedRef.current) return;
+    if (!partyInfo || authLoading || seatStartedRef.current) return undefined;
     // Only treat the visitor as not seated when there is no session. Party may
     // send a signed-in user here on a failed or empty party list; those visitors
     // must wait for the own-seat read below.
@@ -193,7 +193,7 @@ export function PartyInviteLanding({ partyId, onJoinBusyChange }) {
       const late = lateVisitorState(partyInfo, 'not-seated');
       if (late) {
         setLateState(late);
-        return;
+        return undefined;
       }
       const preRefusal =
         partyInfo.status !== 'LOBBY' || !inviteToken
@@ -201,7 +201,7 @@ export function PartyInviteLanding({ partyId, onJoinBusyChange }) {
           : null;
       if (preRefusal) {
         setTerminalMessage(preRefusal);
-        return;
+        return undefined;
       }
     } else if (
       partyInfo.status !== 'LOBBY'
@@ -211,17 +211,20 @@ export function PartyInviteLanding({ partyId, onJoinBusyChange }) {
       setTerminalMessage(
         getJoinErrorMessage({ party: partyInfo, error: null, hasToken: Boolean(inviteToken) }),
       );
-      return;
+      return undefined;
     }
     seatStartedRef.current = true;
+    let cancelled = false;
     (async () => {
       let partyState = partyInfo;
       let confirmedNotSeated = false;
       try {
         const sessionUser = await timed(ensureGuestSession());
+        if (cancelled) return;
         joinUserRef.current = sessionUser;
         setJoinUser(sessionUser);
         const seat = await timed(getDoc(doc(db, 'parties', partyId, 'participants', sessionUser.uid)));
+        if (cancelled) return;
         if (seat.exists()) {
           // Leave the skeleton even if the parent's party list never arrives.
           setAlreadySeated(true);
@@ -243,10 +246,11 @@ export function PartyInviteLanding({ partyId, onJoinBusyChange }) {
           return;
         }
         const fresh = await timed(getDoc(doc(db, 'parties', partyId)));
+        if (cancelled) return;
         partyState = fresh.exists() ? fresh.data() : null;
         await writeSeat(sessionUser);
       } catch (error) {
-        if (isCancelledError(error)) {
+        if (cancelled || isCancelledError(error)) {
           setSeatCheckDone(true);
           return;
         }
@@ -292,6 +296,12 @@ export function PartyInviteLanding({ partyId, onJoinBusyChange }) {
         setSeatCheckDone(true);
       }
     })();
+    return () => {
+      cancelled = true;
+      // Allow Strict Mode / dep changes to start a fresh seat attempt instead of
+      // stranding the card on "Saving your spot..." after a cancelled wait.
+      seatStartedRef.current = false;
+    };
   }, [partyInfo, authLoading, user, inviteToken, partyId, ensureGuestSession]);
 
   const waitingOnSeatCheck = hadSessionAtStart && !seatCheckDone && !terminalMessage && !lateState;

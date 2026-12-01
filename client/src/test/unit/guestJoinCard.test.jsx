@@ -4,7 +4,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { GuestJoinCard, clearGuestJoinDrafts } from '../../components/GuestJoinCard.jsx';
+import {
+  GuestJoinCard,
+  clearGuestJoinDrafts,
+  clearInflightGiftScrapes,
+  GIFT_SCRAPE_TIMEOUT_MS,
+  GIFT_URL_SCRAPE_DEBOUNCE_MS,
+  titleFromGiftUrl,
+} from '../../components/GuestJoinCard.jsx';
 import { GUEST_JOIN_COPY as COPY, guestStepsHeader } from '../../utils/guestJoinCopy.js';
 import { scrapeGiftUrl } from '../../utils/api.js';
 import { REQUEST_TIMEOUT_MS } from '../../utils/withTimeout.js';
@@ -94,12 +101,31 @@ function fillNameAndManualGift({
   fireEvent.change(screen.getByLabelText(COPY.giftPriceLabel), { target: { value: price } });
 }
 
+describe('titleFromGiftUrl', () => {
+  it('reads the product slug before /dp/ on Amazon URLs', () => {
+    expect(
+      titleFromGiftUrl(
+        'https://www.amazon.com/Aqara-Fingerprint-Touchscreen-Rechargeable-Assistant/dp/B0FRS6T6HL?th=1',
+      ),
+    ).toBe('Aqara Fingerprint Touchscreen Rechargeable Assistant');
+    expect(
+      titleFromGiftUrl(
+        'https://www.amazon.com/addlon-Ceiling-3000-6000K-Dimmable-Fandelier/dp/B0FWJQZXJ5/ref=sr_1_4?th=1',
+      ),
+    ).toBe('addlon Ceiling 3000 6000K Dimmable Fandelier');
+    expect(titleFromGiftUrl('https://www.amazon.com/dp/B0FRS6T6HL')).toBe('Amazon gift');
+    expect(titleFromGiftUrl('https://example.com/socks')).toBe('');
+  });
+});
+
 describe('GuestJoinCard', () => {
   afterEach(() => {
     clearGuestJoinDrafts();
+    clearInflightGiftScrapes();
   });
 
   beforeEach(() => {
+    clearInflightGiftScrapes();
     updateDocMock.mockReset().mockResolvedValue(undefined);
     setDocMock.mockReset().mockResolvedValue(undefined);
     commitMock.mockReset().mockResolvedValue(undefined);
@@ -251,11 +277,21 @@ describe('GuestJoinCard', () => {
     expect(screen.getByText(COPY.readyLockedSeat)).toHaveAttribute('aria-live', 'polite');
     expect(screen.queryByText(/\bseat\b/i)).toBeNull();
   });
+
+  it('keeps Ready clickable while the seat is pending when a seat retry is available', () => {
+    const onRetrySeat = vi.fn(async () => true);
+    renderCard({ seated: false, participant: null, onRetrySeat });
+    fillNameAndManualGift();
+    expect(screen.getByText(COPY.readyLockedSeat)).toBeInTheDocument();
+    expect(readyButton()).toBeEnabled();
+  });
 });
 
 describe('GuestJoinCard timeouts', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    clearGuestJoinDrafts();
+    clearInflightGiftScrapes();
     updateDocMock.mockReset().mockResolvedValue(undefined);
     commitMock.mockReset().mockResolvedValue(undefined);
     batchOps = [];
@@ -269,17 +305,144 @@ describe('GuestJoinCard timeouts', () => {
     vi.useRealTimers();
   });
 
-  it('unlocks a hung gift lookup at 10s, opens manual entry, keeps the URL, and shows the slow line', async () => {
+  it('looks up a gift URL after it settles, without blur or Enter', async () => {
+    scrapeGiftUrl.mockResolvedValue({ title: 'Wool socks', image: null, price: null, error: null });
+    renderCard();
+    fireEvent.change(screen.getByLabelText(COPY.giftUrlLabel), { target: { value: 'https://example.com/socks' } });
+    expect(scrapeGiftUrl).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GIFT_URL_SCRAPE_DEBOUNCE_MS);
+    });
+    expect(scrapeGiftUrl).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await flushMicrotasks();
+    });
+    expect(screen.getByTestId('gift-preview')).toHaveTextContent('Wool socks');
+    expect(readyButton()).toBeDisabled(); // name still missing
+  });
+
+  it('uses the Amazon path slug when scrape only returns the store name', async () => {
+    scrapeGiftUrl.mockResolvedValue({ title: 'Amazon.com', image: null, price: null });
+    renderCard();
+    const amazon =
+      'https://www.amazon.com/Aqara-Fingerprint-Touchscreen-Rechargeable-Assistant/dp/B0FRS6T6HL?th=1';
+    fireEvent.change(screen.getByLabelText(COPY.nameLabel), { target: { value: 'Joey' } });
+    fireEvent.change(screen.getByLabelText(COPY.giftUrlLabel), { target: { value: amazon } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GIFT_URL_SCRAPE_DEBOUNCE_MS);
+      await flushMicrotasks();
+    });
+    expect(screen.getByTestId('gift-preview')).toHaveTextContent(
+      'Aqara Fingerprint Touchscreen Rechargeable Assistant',
+    );
+    expect(screen.queryByLabelText(COPY.giftTitleLabel)).toBeNull();
+    expect(readyButton()).toBeEnabled();
+  });
+
+  it('shows an Amazon path-title preview immediately and allows Ready while scrape is still running', async () => {
+    scrapeGiftUrl.mockReturnValue(new Promise(() => {}));
+    renderCard();
+    const amazon =
+      'https://www.amazon.com/addlon-Ceiling-3000-6000K-Dimmable-Fandelier/dp/B0FWJQZXJ5?th=1';
+    fireEvent.change(screen.getByLabelText(COPY.nameLabel), { target: { value: 'Brian' } });
+    fireEvent.change(screen.getByLabelText(COPY.giftUrlLabel), { target: { value: amazon } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GIFT_URL_SCRAPE_DEBOUNCE_MS);
+    });
+    expect(screen.getByTestId('gift-lookup-spinner')).toBeInTheDocument();
+    expect(screen.getByText(COPY.giftChecking)).toBeInTheDocument();
+    expect(screen.getByTestId('gift-preview')).toHaveTextContent(
+      'addlon Ceiling 3000 6000K Dimmable Fandelier',
+    );
+    expect(readyButton()).toBeEnabled();
+  });
+
+  it('shows a lookup spinner for bare /dp/ links and unlocks Ready with a provisional title', async () => {
+    let finish;
+    scrapeGiftUrl.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    renderCard();
+    fireEvent.change(screen.getByLabelText(COPY.nameLabel), { target: { value: 'Brian' } });
+    fireEvent.change(screen.getByLabelText(COPY.giftUrlLabel), {
+      target: { value: 'https://www.amazon.com/dp/B0BW777LBK' },
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GIFT_URL_SCRAPE_DEBOUNCE_MS);
+    });
+    expect(screen.getByTestId('gift-lookup-spinner')).toHaveTextContent(COPY.giftChecking);
+    expect(screen.getByTestId('gift-preview')).toHaveTextContent('Amazon gift');
+    expect(readyButton()).toBeEnabled();
+    await act(async () => {
+      finish({
+        title: '10 Pairs 3pin JST SM Connectors',
+        image: 'https://example.com/img.jpg',
+        price: '$6.99',
+      });
+      await flushMicrotasks();
+    });
+    expect(screen.queryByTestId('gift-lookup-spinner')).toBeNull();
+    expect(screen.getByTestId('gift-preview')).toHaveTextContent('10 Pairs 3pin JST SM Connectors');
+    expect(readyButton()).toBeEnabled();
+  });
+
+  it('keeps the spinner after remount while a shared scrape is still in flight', async () => {
+    scrapeGiftUrl.mockReturnValue(new Promise(() => {}));
+    const url = 'https://www.amazon.com/dp/B0BW777LBK';
+    const partyId = 'party-remount-scrape';
+    const first = renderCard({ partyId });
+    fireEvent.change(screen.getByLabelText(COPY.giftUrlLabel), { target: { value: url } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GIFT_URL_SCRAPE_DEBOUNCE_MS);
+    });
+    expect(screen.getByTestId('gift-lookup-spinner')).toBeInTheDocument();
+    first.unmount();
+    // Same partyId so the in-memory draft restores the URL on the new card instance.
+    renderCard({ partyId, gift: null });
+    expect(screen.getByLabelText(COPY.giftUrlLabel)).toHaveValue(url);
+    await act(async () => {
+      await flushMicrotasks();
+    });
+    expect(screen.getByTestId('gift-lookup-spinner')).toBeInTheDocument();
+    expect(scrapeGiftUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the spinner as soon as a gift URL is entered, before debounce fires', async () => {
+    scrapeGiftUrl.mockReturnValue(new Promise(() => {}));
+    renderCard();
+    fireEvent.change(screen.getByLabelText(COPY.nameLabel), { target: { value: 'Brian' } });
+    fireEvent.change(screen.getByLabelText(COPY.giftUrlLabel), {
+      target: { value: 'https://www.amazon.com/dp/B0BW777LBK' },
+    });
+    expect(screen.getByTestId('gift-lookup-spinner')).toBeInTheDocument();
+    expect(screen.getByTestId('gift-preview')).toHaveTextContent('Amazon gift');
+    expect(readyButton()).toBeEnabled();
+    expect(scrapeGiftUrl).not.toHaveBeenCalled();
+  });
+
+  it('dedupes paste + blur + debounce into one scrape HTTP call', async () => {
+    scrapeGiftUrl.mockReturnValue(new Promise(() => {}));
+    renderCard();
+    const url = 'https://www.amazon.com/dp/B0BW777LBK';
+    const urlField = screen.getByLabelText(COPY.giftUrlLabel);
+    fireEvent.paste(urlField, { clipboardData: { getData: () => url } });
+    fireEvent.blur(urlField);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(GIFT_URL_SCRAPE_DEBOUNCE_MS);
+    });
+    expect(scrapeGiftUrl).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('gift-lookup-spinner')).toBeInTheDocument();
+  });
+
+  it('unlocks a hung gift lookup, opens manual entry, keeps the URL, and shows the slow line', async () => {
     scrapeGiftUrl.mockReturnValue(new Promise(() => {}));
     renderCard();
     const urlField = screen.getByLabelText(COPY.giftUrlLabel);
     fireEvent.change(urlField, { target: { value: 'https://example.com/socks' } });
     fireEvent.blur(urlField);
+    expect(screen.getByTestId('gift-lookup-spinner')).toHaveAttribute('aria-live', 'polite');
     expect(screen.getByText(COPY.giftChecking)).toBeInTheDocument();
-    expect(screen.getByText(COPY.giftChecking)).toHaveAttribute('aria-live', 'polite');
     expect(screen.queryByText(COPY.giftPending)).toBeNull();
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      await vi.advanceTimersByTimeAsync(GIFT_SCRAPE_TIMEOUT_MS);
     });
     expect(screen.getByText(COPY.giftLookupSlow)).toBeInTheDocument();
     expect(screen.getByText(COPY.giftLookupSlow)).toHaveAttribute('aria-live', 'polite');
@@ -296,7 +459,7 @@ describe('GuestJoinCard timeouts', () => {
     fireEvent.change(urlField, { target: { value: 'https://example.com/socks' } });
     fireEvent.blur(urlField);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      await vi.advanceTimersByTimeAsync(GIFT_SCRAPE_TIMEOUT_MS);
     });
     fireEvent.change(screen.getByLabelText(COPY.giftTitleLabel), { target: { value: 'Kept title' } });
     fireEvent.change(screen.getByLabelText(COPY.giftPriceLabel), { target: { value: '12' } });
@@ -312,7 +475,7 @@ describe('GuestJoinCard timeouts', () => {
     expect(scrapeGiftUrl).toHaveBeenCalledTimes(2);
   });
 
-  it('ignores a late lookup result after the timeout', async () => {
+  it('applies a late lookup result after the timeout when the URL is unchanged', async () => {
     let finish;
     scrapeGiftUrl.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
     renderCard();
@@ -320,17 +483,15 @@ describe('GuestJoinCard timeouts', () => {
     fireEvent.change(urlField, { target: { value: 'https://example.com/socks' } });
     fireEvent.blur(urlField);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      await vi.advanceTimersByTimeAsync(GIFT_SCRAPE_TIMEOUT_MS);
     });
     expect(screen.getByText(COPY.giftLookupSlow)).toBeInTheDocument();
     await act(async () => {
       finish({ title: 'Late Gift', image: null, price: null, error: null });
-      await Promise.resolve();
-      await Promise.resolve();
+      await flushMicrotasks();
     });
-    expect(screen.queryByText('Late Gift')).toBeNull();
-    expect(screen.queryByTestId('gift-preview')).toBeNull();
-    expect(screen.getByText(COPY.giftLookupSlow)).toBeInTheDocument();
+    expect(screen.getByTestId('gift-preview')).toHaveTextContent('Late Gift');
+    expect(screen.queryByText(COPY.giftLookupSlow)).toBeNull();
     expect(screen.getByLabelText(COPY.giftUrlLabel)).toHaveValue('https://example.com/socks');
   });
 

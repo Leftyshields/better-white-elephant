@@ -176,6 +176,22 @@ describe('GiftToSendCard address states (G5)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('shows a newly shared address as soon as the sender is told, without waiting for the poll', async () => {
+    fetchMock
+      .mockImplementationOnce(() => json(200, { shippingAddress: null }))
+      .mockImplementationOnce(() => json(200, { shippingAddress: ADDRESS }));
+    const view = renderCard();
+    await flush();
+    expect(notSharedLine()).toBeInTheDocument();
+
+    view.rerender(
+      <GiftToSendCard gift={gift} winnerId="winner-1" winnerName="Alex" winnerKnown refreshToken={1} />,
+    );
+    await flush();
+    expect(screen.getByText('1 Example St')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('a failed background recheck keeps "not shared yet" and keeps checking', async () => {
     fetchMock
       .mockImplementationOnce(() => json(200, { shippingAddress: null }))

@@ -38,7 +38,7 @@ export async function joinPartyWithInviteToken(db, partyId, uid, token, particip
 export async function removeParticipantSeat(db, party, participantId) {
   const batch = writeBatch(db);
   batch.delete(doc(db, 'parties', party.id, 'participants', participantId));
-  if (typeof party.participantCount === 'number') {
+  if (typeof party.participantCount === 'number' && party.participantCount > 1) {
     batch.update(doc(db, 'parties', party.id), { participantCount: increment(-1) });
   }
   await batch.commit();

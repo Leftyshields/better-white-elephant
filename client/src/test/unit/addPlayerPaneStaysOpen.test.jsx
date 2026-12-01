@@ -101,20 +101,20 @@ describe('Add person pane (issue #28)', () => {
     render(<PartyLobby partyId={PARTY_ID} onStartGame={vi.fn()} />);
 
     fireEvent.click(screen.getByRole('button', { name: /Add participants/i }));
-    fireEvent.click(screen.getByRole('button', { name: /^Add Person$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Invite guest via email/i }));
 
-    const nameInput = screen.getByLabelText(/Name \(optional\)/i);
+    const nameInput = screen.getByLabelText(/^Name/);
     const emailInput = screen.getByLabelText(/^Email$/i);
 
     fireEvent.change(nameInput, { target: { value: 'Alex' } });
     fireEvent.change(emailInput, { target: { value: 'alex@example.com' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Add$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Send invite$/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Cancel/i })).toBeInTheDocument();
     });
 
-    expect(screen.queryByRole('button', { name: /^Add Person$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Invite guest via email/i })).not.toBeInTheDocument();
     expect(nameInput).toHaveValue('');
     expect(emailInput).toHaveValue('');
 

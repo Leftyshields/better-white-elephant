@@ -113,5 +113,8 @@ describe('write batches', () => {
     ops.length = 0;
     await removeParticipantSeat({}, { id: 'legacy' }, 'guest-1');
     expect(ops).toEqual([{ type: 'delete', path: 'parties/legacy/participants/guest-1' }]);
+    ops.length = 0;
+    await removeParticipantSeat({}, { id: 'floor', participantCount: 1 }, 'guest-1');
+    expect(ops).toEqual([{ type: 'delete', path: 'parties/floor/participants/guest-1' }]);
   });
 });

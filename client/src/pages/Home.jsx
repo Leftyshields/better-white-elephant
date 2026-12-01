@@ -45,11 +45,17 @@ import {
 } from '../utils/landingMarketingCopy.js';
 import { organizationJsonLd, webSiteJsonLd } from '../seo/jsonLd.js';
 import {
+  formatJoinedCount,
+  formatPartyListDate,
   formatPartyStatus,
   hostCanDeletePartyFromHome,
   homeDeletePartyTitle,
   HOME_DELETE_PARTY_COPY,
+  HOME_PARTY_CANCELED_NOTICE,
+  HOME_PARTY_NOTICE_CANCELED,
   partyEntryButtonLabel,
+  partyHomeNextStep,
+  partyHomeRuleFacts,
   PARTIES_LOAD_ERROR,
 } from '../utils/partyUiCopy.js';
 import { REQUEST_TIMEOUT_MS, withTimeout } from '../utils/withTimeout.js';
@@ -66,6 +72,121 @@ function sortPartiesByCreatedAt(parties) {
       return 0;
     }
   });
+}
+
+function HomePartyCard({ party, participantCount, featured, onOpenDelete }) {
+  const canDelete = hostCanDeletePartyFromHome(party);
+  const title = party.title || 'Untitled Party';
+  const dateLabel = formatPartyListDate(party.date, { withTime: featured });
+  const joinedLabel = featured
+    ? formatJoinedCount(participantCount)
+    : (typeof participantCount === 'number' ? `${participantCount} Joined` : 'Joined');
+  const nextStep = featured ? partyHomeNextStep(party.status) : null;
+  const ruleFacts = featured ? partyHomeRuleFacts(party.config) : [];
+  const featuredFacts = featured
+    ? [
+        { label: 'When', value: dateLabel },
+        ...(joinedLabel ? [{ label: 'Joined', value: joinedLabel }] : []),
+        ...ruleFacts,
+      ]
+    : [];
+
+  return (
+    <div className="group bg-white/5 border border-white/10 backdrop-blur-md rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 overflow-hidden relative">
+      <div className={featured ? 'p-6 md:p-8' : 'p-6'}>
+        <div className="flex items-start justify-between mb-4">
+          <div className="flex-1">
+            <h3 className={`font-bold text-white mb-2 ${featured ? 'text-2xl md:text-3xl' : 'text-xl'}`}>
+              {title}
+            </h3>
+            {!featured && (
+              <>
+                <div className="flex items-center gap-2 text-sm text-indigo-200 mb-2">
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                  </svg>
+                  <span>{dateLabel}</span>
+                </div>
+                <div className="flex items-center gap-2 text-sm text-indigo-200">
+                  <span className="text-base" aria-hidden="true">👥</span>
+                  <span>{joinedLabel}</span>
+                </div>
+              </>
+            )}
+          </div>
+          <div className="flex items-start gap-2 flex-shrink-0">
+            <span
+              className={`px-2 py-1 text-xs uppercase tracking-wide rounded-full ${
+                party.status === 'LOBBY'
+                  ? 'bg-amber-500/10 text-amber-300 border border-amber-500/20'
+                  : party.status === 'ACTIVE'
+                  ? 'bg-green-500/10 text-green-400 border border-green-500/20'
+                  : 'bg-slate-700/40 text-slate-400 border border-slate-600/50'
+              }`}
+            >
+              {formatPartyStatus(party.status)}
+            </span>
+            {canDelete && (
+              <Menu as="div" className="relative">
+                <Menu.Button
+                  onClick={(e) => e.stopPropagation()}
+                  className="p-1.5 text-slate-600 hover:text-white rounded-lg transition-all"
+                  title="Party options"
+                >
+                  <EllipsisVerticalIcon className="w-5 h-5" />
+                </Menu.Button>
+                <Menu.Items className="absolute right-0 mt-2 w-48 bg-slate-900/95 backdrop-blur-md border border-white/20 rounded-lg shadow-lg z-50">
+                  <div className="py-1">
+                    <Menu.Item>
+                      {({ active }) => (
+                        <button
+                          type="button"
+                          onClick={(e) => onOpenDelete(party, e)}
+                          className={`${
+                            active ? 'bg-red-500/20' : ''
+                          } block w-full text-left px-4 py-2 text-sm text-red-400 hover:bg-red-500/20 transition-colors`}
+                        >
+                          Delete Party
+                        </button>
+                      )}
+                    </Menu.Item>
+                  </div>
+                </Menu.Items>
+              </Menu>
+            )}
+          </div>
+        </div>
+
+        {nextStep && (
+          <p className="text-slate-300 max-w-2xl">{nextStep}</p>
+        )}
+
+        {featuredFacts.length > 0 && (
+          <dl className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-4">
+            {featuredFacts.map((fact) => (
+              <div key={fact.label}>
+                <dt className="text-xs uppercase tracking-wide text-slate-500">{fact.label}</dt>
+                <dd className="mt-1 text-sm text-white">{fact.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+
+        <div className={`pt-4 border-t border-white/10 ${featured ? 'mt-6' : ''}`}>
+          <Link
+            to={`/party/${party.id}`}
+            className={`block font-medium bg-transparent border border-white/20 text-white hover:bg-purple-500/20 hover:border-purple-400/50 rounded-lg transition-all duration-200 text-center ${
+              featured
+                ? 'w-full md:w-auto md:min-w-48 px-6 py-3 text-base'
+                : 'w-full px-4 py-2 text-sm'
+            }`}
+          >
+            {partyEntryButtonLabel(party.status)}
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function Home() {
@@ -749,6 +870,11 @@ export function Home() {
                 {HOME_DELETE_PARTY_COPY.error}
               </p>
             )}
+            {location.state?.homePartyNotice === HOME_PARTY_NOTICE_CANCELED && (
+              <p role="status" className="mt-3 text-sm text-emerald-300">
+                {HOME_PARTY_CANCELED_NOTICE}
+              </p>
+            )}
           </div>
         </div>
 
@@ -788,100 +914,24 @@ export function Home() {
         )}
 
         {myParties.length > 0 && (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div
+            data-testid="home-party-list"
+            data-layout={myParties.length === 1 ? 'featured' : 'grid'}
+            className={myParties.length === 1 ? '' : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6'}
+          >
             {myParties.map((party) => {
-              const canDelete = hostCanDeletePartyFromHome(party);
               const participantCount = typeof party.participantCount === 'number'
                 ? party.participantCount
                 : participantCounts[party.id];
-              
+
               return (
-                <div
+                <HomePartyCard
                   key={party.id}
-                  className="group bg-white/5 border border-white/10 backdrop-blur-md rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 overflow-hidden relative"
-                >
-                  <div className="p-6">
-                    <div className="flex items-start justify-between mb-4">
-                      <div className="flex-1">
-                        {party.title ? (
-                          <h3 className="text-xl font-bold text-white mb-2">
-                            {party.title}
-                          </h3>
-                        ) : (
-                          <h3 className="text-xl font-bold text-white mb-2">Untitled Party</h3>
-                        )}
-                        <div className="flex items-center gap-2 text-sm text-indigo-200 mb-2">
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                          </svg>
-                          <span>
-                            {party.date?.toDate 
-                              ? party.date.toDate().toLocaleDateString('en-US', { 
-                                  month: 'short', 
-                                  day: 'numeric', 
-                                  year: 'numeric' 
-                                })
-                              : 'No date set'}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2 text-sm text-indigo-200">
-                          <span className="text-base">👥</span>
-                          <span>{typeof participantCount === 'number' ? `${participantCount} Joined` : 'Joined'}</span>
-                        </div>
-                      </div>
-                      <div className="flex items-start gap-2 flex-shrink-0">
-                        <span
-                          className={`px-2 py-1 text-xs uppercase tracking-wide rounded-full ${
-                            party.status === 'LOBBY'
-                              ? 'bg-amber-500/10 text-amber-300 border border-amber-500/20'
-                              : party.status === 'ACTIVE'
-                              ? 'bg-green-500/10 text-green-400 border border-green-500/20'
-                              : 'bg-slate-700/40 text-slate-400 border border-slate-600/50'
-                          }`}
-                        >
-                          {formatPartyStatus(party.status)}
-                        </span>
-                        {canDelete && (
-                          <Menu as="div" className="relative">
-                            <Menu.Button
-                              onClick={(e) => e.stopPropagation()}
-                              className="p-1.5 text-slate-600 hover:text-white rounded-lg transition-all"
-                              title="Party options"
-                            >
-                              <EllipsisVerticalIcon className="w-5 h-5" />
-                            </Menu.Button>
-                            <Menu.Items className="absolute right-0 mt-2 w-48 bg-slate-900/95 backdrop-blur-md border border-white/20 rounded-lg shadow-lg z-50">
-                              <div className="py-1">
-                                <Menu.Item>
-                                  {({ active }) => (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => openDeleteConfirm(party, e)}
-                                      className={`${
-                                        active ? 'bg-red-500/20' : ''
-                                      } block w-full text-left px-4 py-2 text-sm text-red-400 hover:bg-red-500/20 transition-colors`}
-                                    >
-                                      Delete Party
-                                    </button>
-                                  )}
-                                </Menu.Item>
-                              </div>
-                            </Menu.Items>
-                          </Menu>
-                        )}
-                      </div>
-                    </div>
-                    
-                    <div className="pt-4 border-t border-white/10">
-                      <Link
-                        to={`/party/${party.id}`}
-                        className="block w-full px-4 py-2 text-sm font-medium bg-transparent border border-white/20 text-white hover:bg-purple-500/20 hover:border-purple-400/50 rounded-lg transition-all duration-200 text-center"
-                      >
-                        {partyEntryButtonLabel(party.status)}
-                      </Link>
-                    </div>
-                  </div>
-                </div>
+                  party={party}
+                  participantCount={participantCount}
+                  featured={myParties.length === 1}
+                  onOpenDelete={openDeleteConfirm}
+                />
               );
             })}
           </div>

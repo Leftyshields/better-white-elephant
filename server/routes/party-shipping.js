@@ -52,6 +52,7 @@ export function createPartyShippingRouter(deps = {}) {
           partyId,
           status: result.shippingAddress ? 'saved' : 'cleared',
         });
+        req.io?.to(`party:${partyId}`).emit('shipping-shared', { partyId });
       }
       return send(res, result);
     } catch (error) {

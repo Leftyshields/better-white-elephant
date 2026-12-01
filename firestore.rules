@@ -95,10 +95,14 @@ service cloud.firestore {
     }
 
     // Host removing a participant must decrement the counter in the same batch (counted parties only).
+    // A counter already at 1 (the host) stays at 1: it cannot go to 0, and a stale floor must not
+    // trap a guest seat the host is allowed to remove.
     function participantRemovalCounted(partyId) {
       let before = get(partyPath(partyId)).data;
+      let afterCount = getAfter(partyPath(partyId)).data.participantCount;
       return !before.keys().hasAny(['participantCount'])
-        || getAfter(partyPath(partyId)).data.participantCount == before.participantCount - 1;
+        || afterCount == before.participantCount - 1
+        || (before.participantCount <= 1 && afterCount == before.participantCount);
     }
 
     function adminParticipantCountChangeOk() {
