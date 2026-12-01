@@ -258,7 +258,7 @@ export async function waitForGamePhase(page, phase, timeout = 30000) {
         return bodyText.includes('turn') || bodyText.includes('Turn');
       }
       if (expectedPhase === 'LOBBY') {
-        return bodyText.includes('Ready to Start') || bodyText.includes('Setup Progress');
+        return bodyText.includes('Ready to start') || bodyText.includes('your party awaits') || bodyText.includes('Setup Progress');
       }
       
       return false;

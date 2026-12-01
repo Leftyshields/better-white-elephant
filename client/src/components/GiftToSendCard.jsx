@@ -2,7 +2,7 @@
  * Gift To Send Card Component
  * Shows a gift you need to send with winner's shipping address
  */
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { ClipboardDocumentIcon } from '@heroicons/react/24/outline';
 import { CheckIcon } from '@heroicons/react/24/solid';
 import { CheckBadgeIcon } from '@heroicons/react/24/solid';
@@ -37,7 +37,7 @@ export function isRetryableAddressLoadError(error) {
  * winnerKnown: false while the end screen doesn't know the winner yet (game state still loading),
  * so "no winner" is only said once it's actually true.
  */
-export function GiftToSendCard({ gift, winnerId, winnerName, winnerKnown = true, isSelfWin = false }) {
+export function GiftToSendCard({ gift, winnerId, winnerName, winnerKnown = true, isSelfWin = false, refreshToken = 0 }) {
   const [address, setAddress] = useState(null);
   const [addressState, setAddressState] = useState('loading');
   const [attempt, setAttempt] = useState(0);
@@ -75,6 +75,7 @@ export function GiftToSendCard({ gift, winnerId, winnerName, winnerKnown = true,
 
   const partyId = gift?.partyId;
   const giftId = gift?.id;
+  const seenRefresh = useRef(refreshToken);
 
   useEffect(() => {
     if (isSelfWin || noWinner || !partyId || !giftId) return undefined;
@@ -90,7 +91,10 @@ export function GiftToSendCard({ gift, winnerId, winnerName, winnerKnown = true,
       setAddress(nextAddress);
       setAddressState(next);
     };
-    show('loading');
+    // A later shipping-shared ping rechecks quietly. The first load still shows the skeleton.
+    const quietRefresh = seenRefresh.current !== refreshToken;
+    seenRefresh.current = refreshToken;
+    if (!quietRefresh) show('loading');
 
     // The winner isn't known yet: wait for the game state, but not forever.
     if (!winnerKnown) {
@@ -154,14 +158,14 @@ export function GiftToSendCard({ gift, winnerId, winnerName, winnerKnown = true,
       if (document.visibilityState === 'visible' && current === 'not-shared') load({ background: true });
     };
     document.addEventListener('visibilitychange', onVisibility);
-    load({ background: false });
+    load({ background: quietRefresh });
 
     return () => {
       cancelled = true;
       clearTimeout(pollTimer);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [isSelfWin, noWinner, winnerKnown, winnerId, partyId, giftId, attempt]);
+  }, [isSelfWin, noWinner, winnerKnown, winnerId, partyId, giftId, attempt, refreshToken]);
 
   return (
     <div className="bg-slate-900/50 border border-slate-700 rounded-2xl p-6 hover:border-slate-600 transition-all relative">

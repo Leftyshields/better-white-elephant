@@ -85,6 +85,9 @@ describe('PartyLobby guest card', () => {
     expect(screen.queryByText(/Mark yourself as ready/i)).toBeNull();
     expect(screen.queryByText(/Setup Progress/i)).toBeNull();
     expect(screen.queryByText(/shipping address/i)).toBeNull();
+    // Join card already names the party — no duplicate lobby header / pot under it.
+    expect(screen.queryByRole('heading', { level: 1, name: 'Holiday Swap' })).toBeNull();
+    expect(screen.queryByText(/Gift(?:s)? submitted/i)).toBeNull();
   });
   it('never shows the anonymous guest uid on the card or the roster before I\'m ready', async () => {
     render(<PartyLobby partyId={PARTY_ID} onStartGame={vi.fn()} />);

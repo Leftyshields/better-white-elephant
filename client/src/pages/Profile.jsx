@@ -13,9 +13,22 @@ import {
   resolveSyncedFirestoreDisplayName,
   sanitizeUserChosenDisplayName,
 } from '../../../server/lib/display-names.js';
+import { SEO } from '../components/SEO.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { Input } from '../components/ui/Input.jsx';
 import { LockClosedIcon } from '@heroicons/react/24/outline';
+
+
+function ProfileSeo() {
+  return (
+    <SEO
+      title="Your Profile"
+      description="Manage your StealOrReveal display name."
+      url="/profile"
+      robots="noindex, nofollow"
+    />
+  );
+}
 
 export function Profile() {
   const { user, loading: authLoading } = useAuth();
@@ -96,18 +109,23 @@ export function Profile() {
 
   if (authLoading || loading) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
-        <div className="text-center text-white">Loading profile...</div>
-      </div>
+      <>
+        <ProfileSeo />
+        <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+          <div className="text-center text-white">Loading profile...</div>
+        </div>
+      </>
     );
   }
 
   if (!user) {
-    return null;
+    return <ProfileSeo />;
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 pt-24 pb-16">
+    <>
+      <ProfileSeo />
+      <div className="min-h-screen bg-slate-950 pt-24 pb-16">
       <div className="max-w-2xl mx-auto px-4">
         <h1 className="text-3xl font-bold mb-6 text-white">Your Profile</h1>
 
@@ -172,5 +190,6 @@ export function Profile() {
       </div>
 
     </div>
+    </>
   );
 }

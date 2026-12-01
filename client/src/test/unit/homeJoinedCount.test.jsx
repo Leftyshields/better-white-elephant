@@ -133,7 +133,7 @@ describe('Home joined count', () => {
     }
 
     const card = screen.getByText('Stored Count Party').closest('.group');
-    expect(within(card).getByText('2 Joined')).toBeInTheDocument();
+    expect(within(card).getByText('2 people joined')).toBeInTheDocument();
     expect(within(card).queryByText('0 Joined')).toBeNull();
   });
 
@@ -155,13 +155,13 @@ describe('Home joined count', () => {
 
     const card = screen.getByText('Legacy Count Party').closest('.group');
     expect(within(card).queryByText('0 Joined')).toBeNull();
-    expect(within(card).getByText('Joined')).toBeInTheDocument();
+    expect(within(card).queryByText('0 people joined')).toBeNull();
 
     act(() => {
       participants.get('party-legacy').onNext({ size: 3 });
     });
 
-    expect(within(card).getByText('3 Joined')).toBeInTheDocument();
+    expect(within(card).getByText('3 people joined')).toBeInTheDocument();
     expect(within(card).queryByText('0 Joined')).toBeNull();
   });
 

@@ -1,81 +1,24 @@
 /**
  * Party Management Component - Admin only
+ * Title, date, and cancel. Guest roster lives on the lobby.
  */
-import { useState, useEffect, useId } from 'react';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Button } from './ui/Button.jsx';
 import { Input } from './ui/Input.jsx';
 import { Modal } from './ui/Modal.jsx';
-import { doc, updateDoc, deleteDoc, collection, query, where, getDocs, getDoc, setDoc } from 'firebase/firestore';
+import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '../utils/firebase.js';
-import { useAuth } from '../hooks/useAuth.js';
-import { apiRequest } from '../utils/api.js';
-import { filterVisiblePendingInvites } from '../utils/pendingInvites.js';
-import { postSendPartyInvite } from '../utils/sendPartyInvite.js';
-import { removeParticipantSeat } from '../utils/partyInvite.js';
-import { rosterDisplayNames } from '../utils/seatDisplayName.js';
+import { HOME_PARTY_NOTICE_CANCELED } from '../utils/partyUiCopy.js';
 
-export function PartyManagement({ party, participants, pendingInvites = [] }) {
-  const { user } = useAuth();
+export function PartyManagement({ party }) {
+  const navigate = useNavigate();
   const [showModal, setShowModal] = useState(false);
-  const [activeTab, setActiveTab] = useState('settings');
   const [editingTitle, setEditingTitle] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [editingDate, setEditingDate] = useState(false);
   const [newDate, setNewDate] = useState('');
-  const [editingConfig, setEditingConfig] = useState(false);
-  const [maxSteals, setMaxSteals] = useState(party?.config?.maxSteals ?? 3);
-  const [returnToStart, setReturnToStart] = useState(party?.config?.returnToStart ?? false);
-  const [priceLimit, setPriceLimit] = useState(party?.config?.priceLimit ?? '');
-  const [userNames, setUserNames] = useState({});
-  const [showAddPeople, setShowAddPeople] = useState(false);
-  const [newPersonName, setNewPersonName] = useState('');
-  const [newPersonEmail, setNewPersonEmail] = useState('');
-  const [sendingInvites, setSendingInvites] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
-  const [cancelConfirmationText, setCancelConfirmationText] = useState('');
-  const addPersonNameInputId = useId();
-  
-  // Update local state when party changes
-  useEffect(() => {
-    if (party?.config) {
-      setMaxSteals(party.config.maxSteals ?? 3);
-      setReturnToStart(party.config.returnToStart ?? false);
-      setPriceLimit(party.config.priceLimit ?? '');
-    }
-  }, [party]);
-
-  // Fetch user names for participants
-  useEffect(() => {
-    const fetchUserInfo = async () => {
-      if (participants.length === 0) {
-        setUserNames({});
-        return;
-      }
-
-      try {
-        const userIds = participants.map(p => p.id);
-        const response = await apiRequest('/api/users/batch', {
-          method: 'POST',
-          body: JSON.stringify({ partyId: party.id, userIds }),
-        });
-        if (response.users) {
-          setUserNames(response.users);
-        }
-      } catch (error) {
-        console.error('Error fetching user names:', error);
-        const names = {};
-        participants.forEach(p => {
-          names[p.id] = p.id;
-        });
-        setUserNames(names);
-      }
-    };
-
-    fetchUserInfo();
-  }, [participants, party?.id]);
-
-  // Seat name first (guests' typed names show before Ready), then the profile name, with G21's (N).
-  const rosterLabels = rosterDisplayNames(participants, userNames);
 
   const handleUpdateTitle = async () => {
     try {
@@ -94,7 +37,7 @@ export function PartyManagement({ party, participants, pendingInvites = [] }) {
   const handleUpdateDate = async () => {
     try {
       await updateDoc(doc(db, 'parties', party.id), {
-        date: new Date(newDate),
+        date: newDate ? new Date(newDate) : null,
         updatedAt: new Date(),
       });
       setEditingDate(false);
@@ -105,252 +48,26 @@ export function PartyManagement({ party, participants, pendingInvites = [] }) {
     }
   };
 
-  const handleUpdateConfig = async () => {
-    try {
-      await updateDoc(doc(db, 'parties', party.id), {
-        config: {
-          maxSteals: parseInt(maxSteals) || 3,
-          returnToStart: returnToStart,
-          priceLimit: priceLimit ? parseFloat(priceLimit) : null,
-        },
-        updatedAt: new Date(),
-      });
-      setEditingConfig(false);
-    } catch (error) {
-      console.error('Error updating config:', error);
-      alert('Failed to update settings: ' + error.message);
-    }
-  };
-
-  const handleRemoveParticipant = async (participantId) => {
-    // Prevent admin from removing themselves
-    if (participantId === party?.adminId) {
-      alert('You cannot remove yourself as the host.');
-      return;
-    }
-
-    if (!confirm('Are you sure you want to remove this participant?')) {
-      return;
-    }
-
-    try {
-      await removeParticipantSeat(db, party, participantId);
-      // Also delete their gift if they have one
-      const giftsSnapshot = await getDocs(
-        query(
-          collection(db, 'gifts'),
-          where('partyId', '==', party.id),
-          where('submitterId', '==', participantId)
-        )
-      );
-      
-      for (const giftDoc of giftsSnapshot.docs) {
-        await deleteDoc(doc(db, 'gifts', giftDoc.id));
-      }
-    } catch (error) {
-      console.error('Error removing participant:', error);
-      alert('Failed to remove participant: ' + error.message);
-    }
-  };
-
-  const handleUpdateParticipantStatus = async (participantId, newStatus) => {
-    try {
-      await updateDoc(doc(db, 'parties', party.id, 'participants', participantId), {
-        status: newStatus,
-        updatedAt: new Date(),
-      });
-    } catch (error) {
-      console.error('Error updating participant:', error);
-      alert('Failed to update participant: ' + error.message);
-    }
-  };
-
-  const handleAddPerson = async () => {
-    if (!newPersonEmail.trim() || !newPersonEmail.includes('@')) {
-      alert('Please enter a valid email address');
-      return;
-    }
-
-    const emailLower = newPersonEmail.trim().toLowerCase();
-    const inviteId = emailLower.replace(/[^a-z0-9]/g, '_');
-    const name = newPersonName.trim() || null;
-
-    try {
-      // Add/update them directly as GOING status (they'll appear in participants list)
-      // Use merge: true so if they already exist, we just update their status to GOING
-      await setDoc(
-        doc(db, 'parties', party.id, 'pendingInvites', inviteId),
-        {
-          email: emailLower,
-          name: name,
-          status: 'GOING', // Always set to GOING
-          addedAt: new Date(),
-          updatedAt: new Date(),
-        },
-        { merge: true }
-      );
-
-      // Try to send email, but don't worry if it fails
-      try {
-        await postSendPartyInvite(user, {
-          email: emailLower,
-          partyId: party.id,
-        });
-        // Don't care about response - just try to send
-      } catch (emailError) {
-        // Silently fail - user said they'll fix email later
-        console.log('Email sending failed, but person added:', emailError);
-      }
-
-      setNewPersonName('');
-      setNewPersonEmail('');
-      requestAnimationFrame(() => {
-        document.getElementById(addPersonNameInputId)?.focus();
-      });
-    } catch (error) {
-      console.error('Error adding person:', error);
-      alert('Failed to add person: ' + error.message);
-    }
-  };
-
-  const handleRemovePendingInvite = async (inviteId) => {
-    if (!confirm('Remove this person from the invite list?')) {
-      return;
-    }
-
-    try {
-      await deleteDoc(doc(db, 'parties', party.id, 'pendingInvites', inviteId));
-    } catch (error) {
-      console.error('Error removing invite:', error);
-      alert('Failed to remove: ' + error.message);
-    }
-  };
-
   const handleCancelParty = () => {
-    // First confirmation: show confirmation modal
     setShowCancelConfirm(true);
-    setCancelConfirmationText('');
   };
 
   const handleConfirmCancelParty = async () => {
-    // Second confirmation: require typing party title
-    const expectedText = party?.title || 'CANCEL';
-    if (cancelConfirmationText !== expectedText) {
-      alert(`Please type "${expectedText}" to confirm cancellation.`);
-      return;
-    }
-
     try {
-      // Update party status to CANCELLED
       await updateDoc(doc(db, 'parties', party.id), {
         status: 'CANCELLED',
         updatedAt: new Date(),
       });
 
-      // Close modals and navigate away
       setShowCancelConfirm(false);
       setShowModal(false);
-      alert('Party has been cancelled.');
-      
-      // Reload page to reflect cancelled status
-      window.location.href = '/';
+      navigate('/', {
+        replace: true,
+        state: { homePartyNotice: HOME_PARTY_NOTICE_CANCELED },
+      });
     } catch (error) {
       console.error('Error cancelling party:', error);
       alert('Failed to cancel party: ' + error.message);
-    }
-  };
-
-  const handleSendInvitesToAll = async () => {
-    const pendingList = pendingInvites.filter((inv) => inv.status === 'PENDING');
-    
-    if (pendingList.length === 0) {
-      alert('No pending invites to send');
-      return;
-    }
-
-    setSendingInvites(true);
-    try {
-      let successCount = 0;
-      let failedList = [];
-
-      for (const invite of pendingList) {
-        try {
-          const response = await postSendPartyInvite(user, {
-            email: invite.email,
-            partyId: party.id,
-          });
-
-          if (response.ok) {
-            // Keep as PENDING, email was sent
-            await updateDoc(
-              doc(db, 'parties', party.id, 'pendingInvites', invite.id),
-              {
-                sentAt: new Date(),
-                updatedAt: new Date(),
-              }
-            );
-            successCount++;
-          } else {
-            // Email failed, but they can still use share link
-            failedList.push(invite);
-            await updateDoc(
-              doc(db, 'parties', party.id, 'pendingInvites', invite.id),
-              {
-                emailFailed: true,
-                updatedAt: new Date(),
-              }
-            );
-          }
-        } catch (error) {
-          console.error(`Error sending invite to ${invite.email}:`, error);
-          // Email failed, but they can still use share link
-          failedList.push(invite);
-          
-          try {
-            await updateDoc(
-              doc(db, 'parties', party.id, 'pendingInvites', invite.id),
-              {
-                emailFailed: true,
-                updatedAt: new Date(),
-              }
-            );
-          } catch (updateError) {
-            console.error('Error updating invite status:', updateError);
-          }
-        }
-      }
-
-      if (pendingList.length > 0) {
-        const message = successCount > 0 
-          ? `Invites sent! ${successCount} emails sent successfully.`
-          : 'Email sending had issues, but all invitees can join via the share link.';
-        
-        if (failedList.length > 0) {
-          alert(`${message}\n\n${failedList.length} email(s) failed, but those people can still join using the share link. Just share the party link with them!`);
-        } else {
-          alert(message);
-        }
-      }
-    } catch (error) {
-      console.error('Error sending invites:', error);
-      alert('Error sending invites: ' + error.message);
-    } finally {
-      setSendingInvites(false);
-    }
-  };
-
-  const handleOverrideStatus = async (inviteId, newStatus) => {
-    try {
-      await updateDoc(
-        doc(db, 'parties', party.id, 'pendingInvites', inviteId),
-        {
-          status: newStatus,
-          updatedAt: new Date(),
-        }
-      );
-    } catch (error) {
-      console.error('Error updating invite status:', error);
-      alert('Failed to update status: ' + error.message);
     }
   };
 
@@ -372,7 +89,11 @@ export function PartyManagement({ party, participants, pendingInvites = [] }) {
 
   return (
     <>
-      <Button variant="secondary" onClick={() => setShowModal(true)}>
+      <Button
+        variant="secondary"
+        onClick={() => setShowModal(true)}
+        className="bg-white/20 hover:bg-white/30 border-white/30"
+      >
         Manage Party
       </Button>
 
@@ -382,37 +103,8 @@ export function PartyManagement({ party, participants, pendingInvites = [] }) {
         title="Party Management"
         className="max-w-3xl"
       >
-        {/* Tab Navigation */}
-        <div className="bg-slate-900/50 p-1 rounded-lg border border-white/10 mb-6">
-          <div className="flex gap-1">
-            <button
-              onClick={() => setActiveTab('settings')}
-              className={`px-4 py-2 rounded-md transition-colors ${
-                activeTab === 'settings'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Settings
-            </button>
-            <button
-              onClick={() => setActiveTab('guests')}
-              className={`px-4 py-2 rounded-md transition-colors ${
-                activeTab === 'guests'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Guests
-            </button>
-          </div>
-        </div>
-
-        {/* Tab Content */}
-        {activeTab === 'settings' && (
-          <div className="space-y-6">
-            {/* Party Title */}
-            <div className="border-b border-white/10 pb-4">
+        <div className="space-y-6">
+          <div className="border-b border-white/10 pb-4">
             <div className="flex justify-between items-center mb-2">
               <h3 className="font-semibold text-white">Party Title</h3>
               {!editingTitle && (
@@ -450,7 +142,6 @@ export function PartyManagement({ party, participants, pendingInvites = [] }) {
             )}
           </div>
 
-          {/* Party Date */}
           <div className="border-b border-white/10 pb-4">
             <div className="flex justify-between items-center mb-2">
               <h3 className="font-semibold text-white">Party Date</h3>
@@ -488,79 +179,12 @@ export function PartyManagement({ party, participants, pendingInvites = [] }) {
             )}
           </div>
 
-          {/* Game Configuration */}
-          <div className="border-b border-white/10 pb-4">
-            <div className="flex justify-between items-center mb-2">
-              <h3 className="font-semibold text-white">Game Settings</h3>
-              {!editingConfig && (
-                <Button variant="secondary" onClick={() => setEditingConfig(true)}>
-                  Edit
-                </Button>
-              )}
-            </div>
-            {editingConfig ? (
-              <div className="space-y-4">
-                <Input
-                  type="number"
-                  label="Max Steals"
-                  value={maxSteals}
-                  onChange={(e) => setMaxSteals(e.target.value)}
-                  min="1"
-                  className="bg-slate-950 border-slate-700 text-white placeholder:text-slate-400 focus-visible:border-purple-500"
-                />
-                <Input
-                  type="number"
-                  label="Price Limit (optional)"
-                  placeholder="e.g., 25.00"
-                  value={priceLimit}
-                  onChange={(e) => setPriceLimit(e.target.value)}
-                  min="0"
-                  step="0.01"
-                  className="bg-slate-950 border-slate-700 text-white placeholder:text-slate-400 focus-visible:border-purple-500"
-                />
-                <p className="text-xs text-slate-400">
-                  Set a maximum price for gifts. Participants will see a warning if their gift exceeds this limit.
-                </p>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    id="returnToStart"
-                    checked={returnToStart}
-                    onChange={(e) => setReturnToStart(e.target.checked)}
-                    className="w-4 h-4 text-purple-500 border-slate-600 rounded focus:ring-purple-500 bg-slate-800"
-                  />
-                  <label htmlFor="returnToStart" className="text-sm text-slate-300">
-                    Enable Boomerang Rule (reverse turn order after last player)
-                  </label>
-                </div>
-                <div className="flex gap-2">
-                  <Button onClick={handleUpdateConfig}>Save</Button>
-                  <Button variant="secondary" onClick={() => {
-                    setEditingConfig(false);
-                    setMaxSteals(party?.config?.maxSteals || 3);
-                    setReturnToStart(party?.config?.returnToStart || false);
-                    setPriceLimit(party?.config?.priceLimit ?? '');
-                  }}>
-                    Cancel
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <div className="text-slate-300 space-y-1">
-                <p>Max Steals: {party?.config?.maxSteals || 3}</p>
-                {party?.config?.priceLimit && (
-                  <p>Price Limit: ${parseFloat(party.config.priceLimit).toFixed(2)}</p>
-                )}
-                <p>Boomerang Rule: {party?.config?.returnToStart ? 'Enabled' : 'Disabled'}</p>
-              </div>
-            )}
-          </div>
-
-          {/* Cancel Party Section - Danger Zone */}
-          <div className="border border-red-900/30 bg-red-900/10 rounded-lg p-4 mt-6">
-            <h3 className="text-red-400 text-xs uppercase font-semibold mb-2">Danger Zone</h3>
+          <div className="border border-red-500/30 bg-red-900/20 rounded-xl p-4">
+            <h3 className="text-red-300 text-xs uppercase font-semibold mb-2 tracking-wide">Danger Zone</h3>
             <p className="text-slate-300 text-sm mb-4">
-              This will permanently cancel the party. This action cannot be undone. All participants will lose access to this party.
+              This will permanently cancel the party.
+              <br />
+              This action cannot be undone. All participants will lose access.
             </p>
             <Button
               variant="danger"
@@ -570,230 +194,37 @@ export function PartyManagement({ party, participants, pendingInvites = [] }) {
               Cancel Party
             </Button>
           </div>
-          </div>
-        )}
-
-        {activeTab === 'guests' && (
-          <div className="space-y-6">
-          {/* Add People Section */}
-          <div className="border-b border-white/10 pb-4">
-            <div className="flex justify-between items-center mb-2">
-              <h3 className="font-semibold text-white">Add People</h3>
-              {!showAddPeople && (
-                <Button variant="secondary" onClick={() => setShowAddPeople(true)}>
-                  Add Person
-                </Button>
-              )}
-            </div>
-            {showAddPeople ? (
-              <div className="space-y-3">
-                <Input
-                  id={addPersonNameInputId}
-                  type="text"
-                  label="Name (optional)"
-                  placeholder="John Doe"
-                  value={newPersonName}
-                  onChange={(e) => setNewPersonName(e.target.value)}
-                  className="bg-slate-950 border-slate-700 text-white placeholder:text-slate-400 focus-visible:border-purple-500"
-                />
-                <div className="flex gap-2">
-                  <Input
-                    type="email"
-                    label="Email"
-                    placeholder="friend@example.com"
-                    value={newPersonEmail}
-                    onChange={(e) => setNewPersonEmail(e.target.value)}
-                    className="flex-1 bg-slate-950 border-slate-700 text-white placeholder:text-slate-400 focus-visible:border-purple-500"
-                  />
-                  <div className="flex items-end gap-2">
-                    <Button
-                      onClick={handleAddPerson}
-                      disabled={!newPersonEmail.trim() || !newPersonEmail.includes('@')}
-                    >
-                      Add
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        setShowAddPeople(false);
-                        setNewPersonName('');
-                        setNewPersonEmail('');
-                      }}
-                    >
-                      Cancel
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <p className="text-sm text-slate-400">
-                Add people by name and email. They'll be added to the participants list and an invite email will be sent automatically.
-              </p>
-            )}
-          </div>
-
-          {/* Participants Management */}
-          <div>
-            <h3 className="font-semibold mb-3 text-white">
-              Participants ({
-                participants.length +
-                filterVisiblePendingInvites(pendingInvites, participants).length
-              })
-            </h3>
-            <p className="text-xs text-slate-400 mb-3">
-              Includes signed-up users and pending invites. Change status below to manage who's going.
-            </p>
-            <div className="space-y-2 max-h-96 overflow-y-auto">
-              {/* Actual participants (signed up users) */}
-              {participants.map((participant) => {
-                const isAdmin = participant.id === party?.adminId;
-                const label = rosterLabels[participant.id];
-                return (
-                <div
-                  key={participant.id}
-                  className="flex items-center justify-between p-3 bg-white/5 border border-white/10 rounded-lg"
-                >
-                  <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                    <p className="font-medium text-white break-words">
-                      {label}
-                    </p>
-                        {isAdmin && (
-                          <span className="text-xs bg-indigo-600/30 text-indigo-300 px-2 py-1 rounded border border-indigo-500/30">
-                            Host
-                          </span>
-                        )}
-                      </div>
-                    {userNames[participant.id] === participant.id && (
-                      <p className="text-xs text-slate-400 mt-1 break-all">ID: {participant.id}</p>
-                    )}
-                    <div className="flex items-center gap-2 mt-1">
-                      <select
-                        value={participant.status || 'PENDING'}
-                        onChange={(e) => handleUpdateParticipantStatus(participant.id, e.target.value)}
-                          className="text-sm border border-slate-700 rounded px-3 py-2 min-h-11 text-white bg-slate-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
-                          disabled={isAdmin}
-                      >
-                        <option value="PENDING">PENDING</option>
-                        <option value="GOING">GOING</option>
-                      </select>
-                      {participant.turnNumber !== null && (
-                        <span className="text-sm text-slate-400">
-                          Turn #{participant.turnNumber}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                    {!isAdmin ? (
-                  <Button
-                    variant="danger"
-                    onClick={() => handleRemoveParticipant(participant.id)}
-                    className="ml-2"
-                  >
-                    Remove
-                  </Button>
-                    ) : (
-                      <span className="text-xs text-slate-400 ml-2 italic">Cannot remove host</span>
-                    )}
-                </div>
-                );
-              })}
-              {/* All pending invites - show in participants list so they can be managed */}
-              {filterVisiblePendingInvites(pendingInvites, participants)
-                .map((invite) => (
-                  <div
-                    key={invite.id}
-                    className="flex items-center justify-between p-3 bg-white/5 border border-white/10 rounded-lg"
-                  >
-                    <div className="flex-1 min-w-0">
-                      <p className="font-medium text-white break-words">
-                        {invite.name || invite.email}
-                      </p>
-                      {invite.email && invite.name && (
-                        <p className="text-xs text-slate-400 mt-1 break-all">{invite.email}</p>
-                      )}
-                      {invite.emailFailed && (
-                        <p className="text-xs text-orange-400 mt-1">Email failed - use share link</p>
-                      )}
-                      <div className="flex items-center gap-2 mt-1">
-                        <select
-                          value={invite.status || 'PENDING'}
-                          onChange={(e) => handleOverrideStatus(invite.id, e.target.value)}
-                          className="text-sm border border-slate-700 rounded px-3 py-2 min-h-11 text-white bg-slate-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
-                        >
-                          <option value="PENDING">PENDING</option>
-                          <option value="GOING">GOING</option>
-                        </select>
-                        <span className="text-xs text-slate-400 italic">Pending sign-up</span>
-                      </div>
-                    </div>
-                    <Button
-                      variant="danger"
-                      onClick={() => handleRemovePendingInvite(invite.id)}
-                      className="ml-2"
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                ))}
-            </div>
-          </div>
-          </div>
-        )}
+        </div>
       </Modal>
 
-      {/* Cancel Party Confirmation Modal */}
       <Modal
         isOpen={showCancelConfirm}
-        onClose={() => {
-          setShowCancelConfirm(false);
-          setCancelConfirmationText('');
-        }}
+        onClose={() => setShowCancelConfirm(false)}
         title="⚠️ Confirm Party Cancellation"
         className="max-w-lg"
       >
         <div className="space-y-4">
-          <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-            <p className="text-sm text-red-800 font-semibold mb-2">
+          <div className="bg-red-900/20 border border-red-500/30 rounded-xl p-4">
+            <p className="text-sm text-red-200 font-semibold mb-2">
               Are you absolutely sure you want to cancel this party?
             </p>
-            <ul className="text-sm text-red-700 space-y-1 list-disc list-inside">
+            <ul className="text-sm text-red-200/80 space-y-1 list-disc list-inside">
               <li>This action cannot be undone</li>
               <li>All participants will lose access</li>
               <li>The party will be marked as cancelled</li>
             </ul>
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              To confirm, please type the party title:
-              <span className="font-bold text-gray-900 ml-1">
-                "{party?.title || 'CANCEL'}"
-              </span>
-            </label>
-            <Input
-              type="text"
-              value={cancelConfirmationText}
-              onChange={(e) => setCancelConfirmationText(e.target.value)}
-              placeholder={party?.title || 'CANCEL'}
-              className="w-full"
-            />
-          </div>
-
           <div className="flex gap-3 justify-end pt-4">
             <Button
               variant="secondary"
-              onClick={() => {
-                setShowCancelConfirm(false);
-                setCancelConfirmationText('');
-              }}
+              onClick={() => setShowCancelConfirm(false)}
             >
               No, Keep Party
             </Button>
             <Button
               variant="danger"
               onClick={handleConfirmCancelParty}
-              disabled={cancelConfirmationText !== (party?.title || 'CANCEL')}
             >
               Yes, Cancel Party
             </Button>
@@ -803,4 +234,3 @@ export function PartyManagement({ party, participants, pendingInvites = [] }) {
     </>
   );
 }
-

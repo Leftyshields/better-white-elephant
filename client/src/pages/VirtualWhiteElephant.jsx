@@ -5,20 +5,14 @@ import { Link, useNavigate } from 'react-router-dom';
 import { SEO } from '../components/SEO.jsx';
 import { Footer } from '../components/Footer.jsx';
 import { useHostFreeGame } from '../hooks/useHostFreeGame.js';
-import { LANDING_COPY, VIRTUAL_WE_SEO } from '../utils/landingMarketingCopy.js';
+import { LANDING_COPY, VIRTUAL_WE_HOST_STEPS, VIRTUAL_WE_SEO } from '../utils/landingMarketingCopy.js';
 import { absoluteUrl } from '../seo/marketingRoutes.js';
 import { howToJsonLd } from '../seo/jsonLd.js';
 
 const STEPS = {
   name: 'Host a virtual White Elephant for remote teams',
   description: VIRTUAL_WE_SEO.description,
-  steps: [
-    'Open StealOrReveal and host a free game.',
-    'Share the invite link or party code with your distributed team.',
-    'Join your usual Zoom, Teams, or Meet call; play in the browser beside it.',
-    'Run steals and reveals live—the board tracks turns and frozen gifts.',
-    'Collect shipping addresses on the end screen after the game.',
-  ],
+  steps: VIRTUAL_WE_HOST_STEPS,
 };
 
 export function VirtualWhiteElephant() {
@@ -41,7 +35,7 @@ export function VirtualWhiteElephant() {
           </h1>
           <p className="text-lg text-slate-300 mb-8">
             StealOrReveal is a free online White Elephant gift exchange built for distributed teams.
-            Everyone stays on the Zoom, Teams, or Meet call they already planned—the game runs in the
+            Everyone stays on the Zoom, Teams, or Meet call they already planned. The game runs in the
             browser, keeps turn order honest, and handles steals without a spreadsheet.
           </p>
 
@@ -62,7 +56,7 @@ export function VirtualWhiteElephant() {
           <h2 className="text-2xl font-bold text-white mt-10 mb-4">HR-friendly defaults</h2>
           <p className="text-slate-300 mb-8">
             Set a price limit and rules before kickoff so everyone sees the same expectations. Guests
-            join with a link or party code—no separate install. When you are done, shipping addresses
+            join with a link or party code. No separate install. When you are done, shipping addresses
             live on the end screen and auto-delete later.
           </p>
 

@@ -113,7 +113,7 @@ export function Party() {
 
   return (
     <>
-      <SEO title={inviteSeoTitle} description={INVITE_SEO.description} url={`/party/${partyId}`} />
+      <SEO title={inviteSeoTitle} description={INVITE_SEO.description} url={`/party/${partyId}`} robots="noindex, nofollow" />
       {content}
     </>
   );

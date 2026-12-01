@@ -8,8 +8,12 @@
     ],
     "rewrites": [
       {
-        "source": "**",
-        "destination": "/index.html"
+        "source": "/profile",
+        "destination": "/app.html"
+      },
+      {
+        "regex": "^/party/[^/]+$",
+        "destination": "/app.html"
       }
     ],
     "headers": [
@@ -31,7 +35,8 @@
           }
         ]
       }
-    ]
+    ],
+    "trailingSlash": false
   },
   "functions": [
     {
@@ -50,5 +55,11 @@
     "location": "nam5",
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
+  },
+  "emulators": {
+    "hosting": {
+      "port": 8098,
+      "host": "127.0.0.1"
+    }
   }
 }

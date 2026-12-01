@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { HelmetProvider } from 'react-helmet-async';
 import { Profile } from '../../pages/Profile.jsx';
 
 const clientSrc = join(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -65,9 +66,9 @@ describe('shared UI a11y classes', () => {
     expect(buttonSource).toContain('focus-visible:ring-purple-500');
   });
 
-  it('Party Management status selects meet minimum tap height', () => {
-    expect(partyManagement).toMatch(/<select[\s\S]*min-h-11/);
+  it('Party Management fields keep the lighter placeholder treatment', () => {
     expect(partyManagement).toContain('placeholder:text-slate-400');
+    expect(partyManagement).not.toContain('Guests');
   });
 });
 
@@ -83,9 +84,11 @@ describe('Profile page label associations', () => {
 
   it('associates the read-only email field with its label', async () => {
     render(
-      <MemoryRouter>
-        <Profile />
-      </MemoryRouter>,
+      <HelmetProvider>
+        <MemoryRouter>
+          <Profile />
+        </MemoryRouter>
+      </HelmetProvider>,
     );
 
     await waitFor(() => {
@@ -117,9 +120,11 @@ describe('Profile page without the address section (A0)', () => {
   it('shows no shipping heading, fields or checkbox, and Save writes only name, email, updatedAt', async () => {
     const { updateDoc } = await import('firebase/firestore');
     render(
-      <MemoryRouter>
-        <Profile />
-      </MemoryRouter>,
+      <HelmetProvider>
+        <MemoryRouter>
+          <Profile />
+        </MemoryRouter>
+      </HelmetProvider>,
     );
     await waitFor(() => expect(screen.getByLabelText('Display Name')).toBeInTheDocument());
     expect(screen.queryByText(/shipping address/i)).toBeNull();

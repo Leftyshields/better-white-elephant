@@ -15,8 +15,8 @@ describe('Boomerang phase honesty (live UI)', () => {
   it('keeps signed boomerang badge strings in GameRoom and GameBoard', () => {
     expect(badgeShowsBoomerangCopy(gameRoomSource)).toBe(true);
     expect(badgeShowsBoomerangCopy(gameBoardSource)).toBe(true);
-    expect(gameRoomSource).toContain('You can swap even if you already have a gift.');
-    expect(gameBoardSource).toContain('You can swap even if you already have a gift.');
+    expect(gameRoomSource).not.toContain('You can swap even if you already have a gift.');
+    expect(gameBoardSource).not.toContain('You can swap even if you already have a gift.');
   });
 
   it('does not show the boomerang badge when only server isBoomerangPhase is true (GameRoom)', () => {

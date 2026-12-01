@@ -24,6 +24,24 @@ const FOCUS_RING =
 const FIELD =
   `w-full min-h-11 px-3 py-2 text-base bg-slate-950/50 border border-slate-700 rounded-md text-white placeholder:text-slate-500 disabled:opacity-60 ${FOCUS_RING}`;
 
+// One HTTP scrape per URL across paste/blur/debounce/remount (landing → lobby used to fire 4).
+const inflightGiftScrapes = new Map();
+
+function sharedScrapeGiftUrl(url) {
+  const existing = inflightGiftScrapes.get(url);
+  if (existing) return existing;
+  const request = scrapeGiftUrl(url).finally(() => {
+    if (inflightGiftScrapes.get(url) === request) inflightGiftScrapes.delete(url);
+  });
+  inflightGiftScrapes.set(url, request);
+  return request;
+}
+
+/** Test helper: drop in-flight scrape promises between cases. */
+export function clearInflightGiftScrapes() {
+  inflightGiftScrapes.clear();
+}
+
 // Typed values survive the remount when the invite landing hands over to the lobby after the
 // background seat write. The gift part also goes to sessionStorage (this tab only) so F5 keeps it.
 // The name never goes in that gift draft (Security signed that it holds no name). A typed or
@@ -32,6 +50,10 @@ const FIELD =
 const drafts = new Map();
 // Wait this long after the name field loses focus before saving the name to the seat (G18).
 export const NAME_SAVE_DEBOUNCE_MS = 400;
+// After the gift URL settles (paste, type, or autofill), look it up without waiting for blur/Enter.
+export const GIFT_URL_SCRAPE_DEBOUNCE_MS = 400;
+// Amazon (Apify) often needs >10s; keep waiting in the background after a path-title preview.
+export const GIFT_SCRAPE_TIMEOUT_MS = 45000;
 // A rejected save may retry on a later seat snapshot, but only a few times, with backoff, and
 // then it waits for the next blur. Otherwise a deny plus rollback snapshot can loop forever.
 export const NAME_SAVE_MAX_RETRIES = 3;
@@ -107,8 +129,39 @@ export function isBareStoreName(title, url) {
   return t === host || t === brand || t === `${brand}.com`;
 }
 
+/**
+ * When OG scrape returns only the store name (common for Amazon), recover a title from the
+ * product slug in the path: /Aqara-Fingerprint-.../dp/ASIN → "Aqara Fingerprint ...".
+ */
+export function titleFromGiftUrl(rawUrl) {
+  const url = normalizeGiftUrl(rawUrl);
+  if (!url) return '';
+  try {
+    const { pathname } = new URL(url);
+    const parts = pathname.split('/').filter(Boolean);
+    const dpIdx = parts.findIndex((p) => /^(dp|product)$/i.test(p) || /^gp$/i.test(p));
+    if (dpIdx > 0) {
+      const slug = parts[dpIdx - 1];
+      if (slug && !/^B0[A-Z0-9]{8}$/i.test(slug) && !/^(dp|gp|product)$/i.test(slug)) {
+        const title = slug.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+        if (title.length >= 3) return title;
+      }
+    }
+    // Bare /dp/ASIN links (common Safari copy) have no slug — still unlock Ready while scrape runs.
+    const asin = pathname.match(/\/(?:dp|product|gp\/product)\/([A-Z0-9]{10})(?:\/|$)/i);
+    if (asin) return 'Amazon gift';
+    return '';
+  } catch {
+    return '';
+  }
+}
+
 function usableScrapedTitle(title) {
   return typeof title === 'string' && title.trim() && title !== 'Gift' && title !== 'Untitled Gift';
+}
+
+function acceptScrapedTitle(title, url) {
+  return usableScrapedTitle(title) && !isBareStoreName(title, url);
 }
 
 /**
@@ -160,6 +213,11 @@ export function GuestJoinCard({
   const [toast, setToast] = useState(null);
   const savingRef = useRef(false);
   const scrapeSeq = useRef(0);
+  // Last URL we already kicked off a scrape for (debounce/paste/blur). Prevents a path-title
+  // preview from re-scheduling forever, and lets remount attach instead of double-fetching.
+  const lastAttemptedScrapeUrlRef = useRef(null);
+  const giftUrlRef = useRef(giftUrl);
+  giftUrlRef.current = giftUrl;
   const saveSeq = useRef(0);
   const saveGeneration = useRef(0);
   const giftDocIdRef = useRef(gift?.id || null);
@@ -180,9 +238,6 @@ export function GuestJoinCard({
   const undoSeq = useRef(0);
   const editVersion = useRef(0);
   const timeoutAbortRef = useRef(null);
-  if (timeoutAbortRef.current == null) {
-    timeoutAbortRef.current = new AbortController();
-  }
   const ids = { name: useId(), nameError: useId(), gift: useId(), lock: useId(), header: useId(), manual: useId(), lookup: useId(), saveSlow: useId(), undoSlow: useId() };
 
   // G18: the name saves to the guest's own seat a moment after the field loses focus, so the host
@@ -255,8 +310,11 @@ export function GuestJoinCard({
     return () => clearTimeout(timer);
   }, [toast]);
 
+  // Fresh AbortController per mount. Creating it during render + aborting on Strict Mode's
+  // effect cleanup left a permanently aborted signal and stranded in-flight waits.
   useEffect(() => {
-    const controller = timeoutAbortRef.current;
+    const controller = new AbortController();
+    timeoutAbortRef.current = controller;
     return () => {
       controller.abort();
     };
@@ -280,7 +338,7 @@ export function GuestJoinCard({
     }
   }, [participant?.ready, participant?.hasPendingWrites]);
 
-  const timeoutOpts = () => ({ signal: timeoutAbortRef.current.signal });
+  const timeoutOpts = () => ({ signal: timeoutAbortRef.current?.signal });
   const bumpEdit = () => {
     editVersion.current += 1;
   };
@@ -304,48 +362,145 @@ export function GuestJoinCard({
   const giftDone = !!pendingGift || (!!gift && !editingGift);
 
   const remaining = (nameDone ? 0 : 1) + (giftDone ? 0 : 1);
-  const canRetrySeat = !seated && seatWriteSlow && typeof onRetrySeat === 'function';
-  const canReady = (seated || canRetrySeat) && nameDone && giftDone && !saving && !scraping;
+  // Landing always passes onRetrySeat; Ready must not stay locked for the whole seat write.
+  // (Previously we only unlocked after seatWriteSlow, so a cancelled/hung join left Ready dead
+  // with "Saving your spot..." forever.)
+  const canRetrySeat = !seated && typeof onRetrySeat === 'function';
+  // Scraping may continue in the background after a path-title preview; don't block Ready on it.
+  const canReady = (seated || canRetrySeat) && nameDone && giftDone && !saving;
   const lockReason = !nameDone
     ? COPY.readyLockedName
     : !giftDone
       ? COPY.readyLockedGift
-      : !seated && (saving || !seatWriteSlow)
+      : !seated && !canRetrySeat
         ? COPY.readyLockedSeat
         : null;
+  // Soft status while the background seat write is still within its deadline (Ready still works).
+  const seatPendingHint =
+    !lockReason && !seated && !seatWriteSlow && nameDone && giftDone && !saving
+      ? COPY.readyLockedSeat
+      : null;
   const showSaveSlow = (saveSlow && !saving) || (seatWriteSlow && nameDone && giftDone && !seated && !saving);
+
+  /** @returns {'preview' | 'manual'} */
+  const applyGiftLookupResult = (url, { title, image, price, error } = {}) => {
+    const scraped = !error && acceptScrapedTitle(title, url) ? title.trim() : '';
+    const pathTitle = titleFromGiftUrl(url);
+    const fromPath = acceptScrapedTitle(pathTitle, url) ? pathTitle : '';
+    const resolved = scraped || fromPath;
+    if (resolved) {
+      setPreview({
+        url,
+        title: resolved,
+        image: image || null,
+        price: price || null,
+      });
+      setManual(false);
+      setLookupSlow(false);
+      // Real lookup result (or path fallback after timeout) — stop the checking UI.
+      setScraping(false);
+      return 'preview';
+    }
+    // Store-only titles (e.g. "Amazon.com") are not usable — open manual with a blank title.
+    setManual(true);
+    setManualTitle('');
+    setManualPrice(price || '');
+    return 'manual';
+  };
+
+  /** Path-slug / bare-ASIN title so Ready is not locked while Apify runs. */
+  const applyProvisionalPathTitle = (url) => {
+    const pathTitle = titleFromGiftUrl(url);
+    if (!acceptScrapedTitle(pathTitle, url)) return false;
+    setPreview({ url, title: pathTitle, image: null, price: null });
+    setManual(false);
+    return true;
+  };
 
   const runScrape = async (rawUrl) => {
     const url = normalizeGiftUrl(rawUrl);
     if (!url) return;
+    // Same URL already looking up (paste + blur + debounce + remount) — join that wait, no new fetch.
+    const alreadyInflight = inflightGiftScrapes.has(url);
+    // A second runScrape for the same in-flight URL must NOT start another withTimeout: that
+    // bumps scrapeSeq and makes the first timeout handler a no-op (spinner stuck forever).
+    if (alreadyInflight && lastAttemptedScrapeUrlRef.current === url) {
+      setScraping(true);
+      applyProvisionalPathTitle(url);
+      return;
+    }
+    lastAttemptedScrapeUrlRef.current = url;
     const seq = ++scrapeSeq.current;
     setScraping(true);
     setLookupSlow(false);
-    setPreview(null);
+    // Amazon product URLs carry a usable slug before /dp/ (or "Amazon gift" for bare /dp/ASIN) —
+    // show it immediately so Ready is not stuck for ~15s+ while Apify runs.
+    if (!applyProvisionalPathTitle(url) && !alreadyInflight) {
+      setPreview(null);
+    }
+
+    const request = sharedScrapeGiftUrl(url);
+    const urlStillCurrent = () => normalizeGiftUrl(giftUrlRef.current) === url;
+    const adoptIfCurrent = (result) => {
+      if (!urlStillCurrent()) return;
+      applyGiftLookupResult(url, result || {});
+    };
+    // Network often finishes after our wait or after a remount; keep the payload for this URL.
+    const adoptLate = (result) => {
+      if (!urlStillCurrent()) return;
+      adoptIfCurrent(result);
+      if (!user?.uid) return;
+      const resolvedTitle =
+        (!result?.error && acceptScrapedTitle(result?.title, url) && result.title.trim())
+        || (acceptScrapedTitle(titleFromGiftUrl(url), url) && titleFromGiftUrl(url))
+        || '';
+      if (!resolvedTitle) return;
+      const existing = readGuestGiftDraft(partyId, user.uid);
+      writeGuestGiftDraft(partyId, user.uid, {
+        giftUrl: existing.giftUrl || url,
+        preview: {
+          url,
+          title: resolvedTitle,
+          image: result?.image || null,
+          price: result?.price || null,
+        },
+        manual: false,
+        manualTitle: '',
+        manualPrice: '',
+      });
+    };
+
+    let clearSpinner = true;
     try {
-      const { title, image, price, error } = await withTimeout(scrapeGiftUrl(url), REQUEST_TIMEOUT_MS, timeoutOpts());
+      const result = await withTimeout(request, GIFT_SCRAPE_TIMEOUT_MS, timeoutOpts());
       if (seq !== scrapeSeq.current) return;
-      if (!error && usableScrapedTitle(title) && !isBareStoreName(title, url)) {
-        setPreview({ url, title: title.trim(), image: image || null, price: price || null });
-        setManual(false);
-        setLookupSlow(false);
-      } else {
-        setManual(true);
-        setManualTitle(usableScrapedTitle(title) ? title : '');
-        setManualPrice(price || '');
-      }
+      adoptIfCurrent(result);
     } catch (error) {
       if (seq !== scrapeSeq.current) return;
-      if (isCancelledError(error)) return;
-      setManual(true);
-      if (isTimeoutError(error)) {
-        scrapeSeq.current += 1;
-        setLookupSlow(true);
-        setScraping(false);
+      if (isCancelledError(error)) {
+        // Wait was aborted (remount / Strict Mode); fetch may still succeed — stash for the next
+        // card instance. Do not clear the spinner on a dying instance; the remount attaches.
+        clearSpinner = false;
+        request.then(adoptLate).catch(() => {});
         return;
       }
+      if (isTimeoutError(error)) {
+        // Drop the shared slot so "Try the link again" can start a fresh request.
+        if (inflightGiftScrapes.get(url) === request) inflightGiftScrapes.delete(url);
+        if (applyGiftLookupResult(url, {}) === 'manual') {
+          setLookupSlow(true);
+        }
+        clearSpinner = true;
+        // Apify often lands after 10–20s; apply when the HTTP response finally arrives.
+        request.then((result) => {
+          if (seq !== scrapeSeq.current && !urlStillCurrent()) return;
+          adoptIfCurrent(result);
+        }).catch(() => {});
+        return;
+      }
+      applyGiftLookupResult(url, {});
     } finally {
-      if (seq === scrapeSeq.current) setScraping(false);
+      if (seq === scrapeSeq.current && clearSpinner) setScraping(false);
     }
   };
 
@@ -414,9 +569,55 @@ export function GuestJoinCard({
     }
   }, []); // mount only: a later blur or Enter still goes through the field handlers
 
+  // Landing→lobby remount resets React state while the HTTP scrape is still running. Re-attach so
+  // the spinner stays up and the result still populates this card instance.
+  useEffect(() => {
+    if (manual) return undefined;
+    const url = normalizeGiftUrl(giftUrl);
+    if (!url) return undefined;
+    const request = inflightGiftScrapes.get(url);
+    if (!request) return undefined;
+    setScraping(true);
+    applyProvisionalPathTitle(url);
+    let alive = true;
+    request
+      .then((result) => {
+        if (!alive || normalizeGiftUrl(giftUrlRef.current) !== url) return;
+        applyGiftLookupResult(url, result || {});
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!alive || normalizeGiftUrl(giftUrlRef.current) !== url) return;
+        setScraping(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [giftUrl, manual]);
+
+  // Typed/autofilled URLs used to sit idle until blur or Enter, so Ready stayed locked with no
+  // feedback. Debounce a lookup once the value is a real URL (paste still scrapes immediately).
+  // Do not depend on `scraping`: setting it here must not clear the debounce timer.
+  // A path-title preview must NOT skip the scrape — we still need the image/real title from Apify.
+  useEffect(() => {
+    if (manual || saving) return undefined;
+    const url = normalizeGiftUrl(giftUrl);
+    if (!url) return undefined;
+    if (lastAttemptedScrapeUrlRef.current === url || inflightGiftScrapes.has(url)) return undefined;
+    // Draft remount after a finished scrape already has an image — don't fetch again.
+    if (previewMatchesLink(preview, giftUrl)?.image) return undefined;
+    // Spinner + provisional title immediately (before debounce fires) so the UI is never silent.
+    setScraping(true);
+    applyProvisionalPathTitle(url);
+    const timer = window.setTimeout(() => {
+      runScrape(giftUrl);
+    }, GIFT_URL_SCRAPE_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [giftUrl, manual, saving]);
+
   const handleReady = async () => {
     if (savingRef.current) return;
-    if (!((seated || canRetrySeat) && nameDone && giftDone) || scraping) return;
+    if (!((seated || canRetrySeat) && nameDone && giftDone)) return;
     // Busy state is set synchronously so a double tap cannot start a second write (item 3).
     savingRef.current = true;
     setSaving(true);
@@ -689,22 +890,41 @@ export function GuestJoinCard({
               placeholder={COPY.giftUrlPlaceholder}
               value={giftUrl}
               disabled={saving}
+              aria-busy={scraping || undefined}
               onChange={(e) => {
                 bumpEdit();
-                setGiftUrl(e.target.value);
-                setPreview(null);
+                const next = e.target.value;
+                setGiftUrl(next);
+                const url = normalizeGiftUrl(next);
+                if (!url) {
+                  setPreview(null);
+                  return;
+                }
+                // Keep a matching preview; otherwise seed a path title so Ready unlocks immediately.
+                if (!previewMatchesLink(preview, next) && !applyProvisionalPathTitle(url)) {
+                  setPreview(null);
+                }
               }}
               onPaste={(e) => {
                 const pasted = e.clipboardData?.getData('text');
                 if (pasted) {
                   e.preventDefault();
                   bumpEdit();
-                  setGiftUrl(pasted.trim());
-                  if (!manual) runScrape(pasted);
+                  const next = pasted.trim();
+                  setGiftUrl(next);
+                  const url = normalizeGiftUrl(next);
+                  if (url) applyProvisionalPathTitle(url);
+                  if (!manual) runScrape(next);
                 }
               }}
               onBlur={() => {
-                if (!manual && !preview && !scraping) runScrape(giftUrl);
+                const url = normalizeGiftUrl(giftUrl);
+                // Do not bail on `scraping`: the debounce effect flips that on immediately so the
+                // spinner shows, before runScrape has marked lastAttempted. Blur must still start
+                // the lookup (Safari paste often lands via input+blur without a paste event).
+                if (manual || !url) return;
+                if (lastAttemptedScrapeUrlRef.current === url) return;
+                runScrape(giftUrl);
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !manual) {
@@ -714,16 +934,23 @@ export function GuestJoinCard({
               }}
               className={FIELD}
             />
-            <p className="flex items-center gap-2 text-sm text-slate-300" role="status" aria-live="polite">
-              {scraping ? (
-                <>
-                  <span className="inline-block w-4 h-4 rounded-full border-2 border-purple-400 border-t-transparent animate-spin" aria-hidden="true" />
-                  {COPY.giftChecking}
-                </>
-              ) : null}
-            </p>
+            {scraping && (
+              <div
+                data-testid="gift-lookup-spinner"
+                role="status"
+                aria-live="polite"
+                aria-busy="true"
+                className="flex items-center gap-3 min-h-11 px-3 py-3 rounded-xl bg-purple-500/15 border border-purple-400/50 text-sm font-medium text-purple-100"
+              >
+                <span
+                  className="inline-block w-5 h-5 shrink-0 rounded-full border-2 border-purple-300 border-t-transparent animate-spin"
+                  aria-hidden="true"
+                />
+                {COPY.giftChecking}
+              </div>
+            )}
             {!manual && preview && (
-              <div data-testid="gift-preview" className="flex items-center gap-3 p-3 rounded-lg bg-slate-950/50 border border-white/10">
+              <div data-testid="gift-preview" className="flex items-center gap-3 p-3 rounded-xl bg-slate-950/50 border border-white/10">
                 {preview.image ? (
                   <img src={preview.image} alt="" className="w-12 h-12 rounded object-cover shrink-0" />
                 ) : null}
@@ -731,7 +958,7 @@ export function GuestJoinCard({
               </div>
             )}
             {!manual && !preview && gift && !giftUrl.trim() && (
-              <div data-testid="gift-saved" className="flex items-center gap-3 p-3 rounded-lg bg-slate-950/50 border border-white/10">
+              <div data-testid="gift-saved" className="flex items-center gap-3 p-3 rounded-xl bg-slate-950/50 border border-white/10">
                 {gift.image ? <img src={gift.image} alt="" className="w-12 h-12 rounded object-cover shrink-0" /> : null}
                 <p className="text-sm text-white break-words">{gift.title}</p>
               </div>
@@ -789,6 +1016,7 @@ export function GuestJoinCard({
                   type="button"
                   disabled={saving || scraping}
                   onClick={() => {
+                    lastAttemptedScrapeUrlRef.current = null;
                     runScrape(giftUrl);
                   }}
                   className={`min-h-11 px-2 text-sm text-purple-300 hover:text-purple-200 underline ${FOCUS_RING}`}
@@ -814,7 +1042,9 @@ export function GuestJoinCard({
               onClick={handleReady}
               disabled={!canReady}
               aria-busy={saving || undefined}
-              aria-describedby={lockReason ? ids.lock : showSaveSlow ? ids.saveSlow : undefined}
+              aria-describedby={
+                lockReason || seatPendingHint ? ids.lock : showSaveSlow ? ids.saveSlow : undefined
+              }
               className={`inline-flex items-center justify-center gap-2 w-full min-h-12 px-4 py-3 rounded-md text-lg font-semibold text-white bg-gradient-to-r from-indigo-600 to-purple-600 disabled:opacity-50 disabled:cursor-not-allowed ${FOCUS_RING}`}
             >
               {saving && (
@@ -823,7 +1053,7 @@ export function GuestJoinCard({
               {saving ? COPY.readySaving : COPY.readyCta}
             </button>
             <p id={ids.lock} className="text-sm text-slate-400" role="status" aria-live="polite">
-              {lockReason || ''}
+              {lockReason || seatPendingHint || ''}
             </p>
             <p id={ids.saveSlow} className="text-sm text-slate-400" role="status" aria-live="polite">
               {showSaveSlow ? COPY.readySaveSlow : ''}

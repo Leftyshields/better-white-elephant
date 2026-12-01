@@ -20,6 +20,12 @@ describe('shipping address client access (A0 per-game address)', () => {
     expect(source).toContain('fetchWinnerShippingAddress');
   });
 
+  it('the live end screen asks the winner for an address', () => {
+    const room = read('pages/GameRoom.jsx');
+    expect(room).toContain('ShippingAddressSection');
+    expect(room).toContain('myPrize.submitterId !== user?.uid && !isSelfWin');
+  });
+
   it('the per-game form talks only to the server route, never Firestore', () => {
     const source = read('components/ShippingAddressSection.jsx');
     expect(source).not.toMatch(/firebase\/firestore/);
