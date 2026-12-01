@@ -60,6 +60,47 @@ import {
 } from '../utils/partyUiCopy.js';
 import { REQUEST_TIMEOUT_MS, withTimeout } from '../utils/withTimeout.js';
 
+function HomeNotice({ notice, onDismiss }) {
+  const isError = notice.tone === 'error';
+  const [paused, setPaused] = useState(false);
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+
+  useEffect(() => {
+    if (paused) return undefined;
+    const timer = setTimeout(() => onDismissRef.current(), isError ? 8000 : 6000);
+    return () => clearTimeout(timer);
+  }, [paused, isError, notice.message]);
+
+  return (
+    <div
+      className="fixed top-20 left-4 right-4 sm:left-auto sm:right-4 sm:w-96 z-50"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+    >
+      <div
+        role={isError ? 'alert' : 'status'}
+        data-testid="home-delete-party-status"
+        className={`flex items-center gap-2 rounded-lg border border-white/10 border-l-4 bg-slate-900/95 pl-4 pr-1 py-1 text-sm text-slate-100 shadow-lg ${
+          isError ? 'border-l-red-500' : 'border-l-emerald-400'
+        }`}
+      >
+        <span className="flex-1 py-2">{notice.message}</span>
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Dismiss"
+          className="inline-flex items-center justify-center min-h-11 min-w-11 px-2 text-slate-300 hover:text-white rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+        >
+          Dismiss
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function sortPartiesByCreatedAt(parties) {
   return [...parties].sort((a, b) => {
     try {
@@ -207,7 +248,7 @@ export function Home() {
   const [partiesError, setPartiesError] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deletePending, setDeletePending] = useState(false);
-  const [deleteStatus, setDeleteStatus] = useState(null);
+  const [notice, setNotice] = useState(null);
   const partyMapRef = useRef(new Map());
   const pendingDeleteIdsRef = useRef(new Set());
   const { showModal: showCreatePartyModal, setShowModal: setShowCreatePartyModal } = usePartyModal();
@@ -215,6 +256,12 @@ export function Home() {
   const [isMobile, setIsMobile] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+
+  useEffect(() => {
+    if (location.state?.homePartyNotice !== HOME_PARTY_NOTICE_CANCELED) return;
+    setNotice({ tone: 'success', message: HOME_PARTY_CANCELED_NOTICE });
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+  }, [location.state, location.pathname, location.search, navigate]);
 
   // Track mobile breakpoint for 3D transform
   useEffect(() => {
@@ -294,7 +341,7 @@ export function Home() {
       setLoadingParties(false);
       setDeleteTarget(null);
       setDeletePending(false);
-      setDeleteStatus(null);
+      setNotice(null);
       return;
     }
 
@@ -399,7 +446,7 @@ export function Home() {
     event.preventDefault();
     event.stopPropagation();
     if (deletePending) return;
-    setDeleteStatus(null);
+    setNotice(null);
     setDeleteTarget(party);
   };
 
@@ -424,14 +471,14 @@ export function Home() {
           trackGameAbandoned(partyId, phase, participantCount);
         }
       })(), REQUEST_TIMEOUT_MS);
-      setDeleteStatus('success');
+      setNotice({ tone: 'success', message: HOME_DELETE_PARTY_COPY.success });
     } catch (error) {
       pendingDeleteIdsRef.current.delete(partyId);
       partyMapRef.current.set(partyId, party);
       setMyParties((prev) => sortPartiesByCreatedAt([...prev.filter((item) => item.id !== partyId), party]));
       console.error('Error deleting party:', error);
       trackError('delete_party_failed', error.message, 'Home');
-      setDeleteStatus('error');
+      setNotice({ tone: 'error', message: HOME_DELETE_PARTY_COPY.error });
     } finally {
       setDeletePending(false);
     }
@@ -443,8 +490,9 @@ export function Home() {
       return;
     }
 
-    if (!partyDate) {
-      alert('Please select a party date');
+    const title = partyTitle.trim();
+    if (!title) {
+      alert('Please enter a game title');
       return;
     }
 
@@ -456,8 +504,7 @@ export function Home() {
       );
       const partyPayload = {
         adminId: user.uid,
-        title: partyTitle.trim() || null,
-        date: new Date(partyDate),
+        title,
         status: 'LOBBY',
         config: {
           maxSteals: 3,
@@ -466,6 +513,9 @@ export function Home() {
         createdAt: new Date(),
         updatedAt: new Date(),
       };
+      if (partyDate) {
+        partyPayload.date = new Date(partyDate);
+      }
       if (hostDisplayName != null && isValidPublicHostDisplayName(hostDisplayName)) {
         partyPayload.hostDisplayName = hostDisplayName;
       }
@@ -852,30 +902,14 @@ export function Home() {
       jsonLd={[organizationJsonLd(), webSiteJsonLd()]}
     />
     <Snowflakes variant="signedIn" />
+    {notice && <HomeNotice notice={notice} onDismiss={() => setNotice(null)} />}
     <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-purple-900 via-slate-900 to-black relative flex flex-col">
       {/* My Parties Section */}
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 z-10 pt-4">
-        <JoinPartyBox className="mb-8 md:mx-0" />
-        <div className="mb-8">
-          <div>
-            <h2 className="text-2xl md:text-3xl font-bold text-white mb-2">{SIGNED_IN_COPY.heading}</h2>
-            <p className="text-slate-400">{SIGNED_IN_COPY.subheading}</p>
-            {deleteStatus === 'success' && (
-              <p role="status" data-testid="home-delete-party-status" className="mt-3 text-sm text-emerald-300">
-                {HOME_DELETE_PARTY_COPY.success}
-              </p>
-            )}
-            {deleteStatus === 'error' && (
-              <p role="status" data-testid="home-delete-party-status" className="mt-3 text-sm text-orange-300">
-                {HOME_DELETE_PARTY_COPY.error}
-              </p>
-            )}
-            {location.state?.homePartyNotice === HOME_PARTY_NOTICE_CANCELED && (
-              <p role="status" className="mt-3 text-sm text-emerald-300">
-                {HOME_PARTY_CANCELED_NOTICE}
-              </p>
-            )}
-          </div>
+        <JoinPartyBox className="mb-6 md:mx-0" />
+        <div className={myParties.length === 0 ? 'mb-4 max-w-md' : 'mb-8'}>
+          <h2 className="text-2xl md:text-3xl font-bold text-white mb-2">{SIGNED_IN_COPY.heading}</h2>
+          <p className="text-slate-400">{SIGNED_IN_COPY.subheading}</p>
         </div>
 
         {loadingParties && (
@@ -894,7 +928,7 @@ export function Home() {
         {myParties.length === 0 && !loadingParties && !partiesError && userSignedInWithGoogle(user) && (
           <div 
             onClick={() => setShowCreatePartyModal(true)}
-            className="text-center py-16 bg-white/5 backdrop-blur-sm rounded-xl border-2 border-dashed border-white/10 hover:border-white/20 cursor-pointer transition-all max-w-2xl mx-auto"
+            className="text-center px-6 py-8 bg-white/5 backdrop-blur-sm rounded-xl border-2 border-dashed border-white/10 hover:border-white/20 cursor-pointer transition-all w-full max-w-md mx-auto md:mx-0"
           >
             <GiftIcon className="w-12 h-12 text-white/20 mb-4 mx-auto" />
             <h3 className="text-white font-medium mb-2">{SIGNED_IN_COPY.emptyTitle}</h3>
@@ -977,11 +1011,13 @@ export function Home() {
         >
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-slate-300 mb-2">
-                Party Title <span className="text-slate-500 font-normal">(optional)</span>
+              <label className="block text-sm font-medium text-slate-300 mb-2" htmlFor="create-party-title">
+                Party Title <span className="text-red-400">*</span>
               </label>
               <input
+                id="create-party-title"
                 type="text"
+                required
                 placeholder={SIGNED_IN_COPY.partyPlaceholder}
                 value={partyTitle}
                 onChange={(e) => setPartyTitle(e.target.value)}
@@ -989,14 +1025,14 @@ export function Home() {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-300 mb-2">
-                Party Date <span className="text-red-400">*</span>
+              <label className="block text-sm font-medium text-slate-300 mb-2" htmlFor="create-party-date">
+                Party Date <span className="text-slate-500 font-normal">(optional)</span>
               </label>
               <input
+                id="create-party-date"
                 type="datetime-local"
                 value={partyDate}
                 onChange={(e) => setPartyDate(e.target.value)}
-                required
                 className="w-full px-4 py-3 bg-slate-900/50 border border-slate-700 text-white rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
               />
             </div>
@@ -1013,7 +1049,7 @@ export function Home() {
               </button>
               <button
                 onClick={handleCreateParty}
-                disabled={!partyDate}
+                disabled={!partyTitle.trim()}
                 className="px-4 py-2 text-sm font-semibold text-white bg-gradient-to-r from-indigo-500 to-purple-600 rounded-lg hover:from-indigo-600 hover:to-purple-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {SIGNED_IN_COPY.createSubmit}
