@@ -6,6 +6,13 @@
       "**/.*",
       "**/node_modules/**"
     ],
+    "redirects": [
+      {
+        "source": "/holiday",
+        "destination": "/?utm_source=linkedin&utm_medium=social&utm_campaign=holiday2026",
+        "type": 302
+      }
+    ],
     "rewrites": [
       {
         "source": "/profile",
