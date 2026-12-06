@@ -47,9 +47,13 @@ let partyAnalyticsHints = {};
  * Firestore gameMetrics.isTest is authoritative.
  */
 export function setPartyAnalyticsHints(hints) {
-  partyAnalyticsHints = { ...partyAnalyticsHints, ...hints };
-  defaultParametersApplied = false;
-  ensureDefaultEventParameters();
+  try {
+    partyAnalyticsHints = { ...partyAnalyticsHints, ...hints };
+    defaultParametersApplied = false;
+    ensureDefaultEventParameters();
+  } catch (error) {
+    console.error('Analytics setPartyAnalyticsHints error:', error);
+  }
 }
 
 function applyDefaultEventParameters() {
@@ -66,10 +70,14 @@ function applyDefaultEventParameters() {
 let defaultParametersApplied = false;
 
 function ensureDefaultEventParameters() {
-  if (defaultParametersApplied) return;
-  defaultParametersApplied = true;
-  captureInternalTrafficFlag();
-  applyDefaultEventParameters();
+  try {
+    if (defaultParametersApplied) return;
+    defaultParametersApplied = true;
+    captureInternalTrafficFlag();
+    applyDefaultEventParameters();
+  } catch (error) {
+    console.error('Analytics ensureDefaultEventParameters error:', error);
+  }
 }
 
 function mergeGameEventParams(eventParams) {
@@ -108,27 +116,29 @@ function eventParamsNeedGameContext(eventName, eventParams) {
  * @param {object} eventParams - Additional parameters for the event
  */
 export const trackEvent = (eventName, eventParams = {}) => {
-  ensureDefaultEventParameters();
-  const params = eventParamsNeedGameContext(eventName, eventParams)
-    ? mergeGameEventParams(eventParams)
-    : eventParams;
+  try {
+    ensureDefaultEventParameters();
+    const params = eventParamsNeedGameContext(eventName, eventParams)
+      ? mergeGameEventParams(eventParams)
+      : eventParams;
 
-  // Track with Firebase Analytics
-  if (analytics) {
-    try {
-      logEvent(analytics, eventName, params);
-    } catch (error) {
-      console.error('Firebase Analytics error:', error);
+    if (analytics) {
+      try {
+        logEvent(analytics, eventName, params);
+      } catch (error) {
+        console.error('Firebase Analytics error:', error);
+      }
     }
-  }
 
-  // Track with Google Analytics
-  if (typeof window !== 'undefined' && window.gtag && GA_MEASUREMENT_ID) {
-    try {
-      window.gtag('event', eventName, params);
-    } catch (error) {
-      console.error('Google Analytics error:', error);
+    if (typeof window !== 'undefined' && window.gtag && GA_MEASUREMENT_ID) {
+      try {
+        window.gtag('event', eventName, params);
+      } catch (error) {
+        console.error('Google Analytics error:', error);
+      }
     }
+  } catch (error) {
+    console.error('Analytics trackEvent error:', error);
   }
 };
 
@@ -136,18 +146,22 @@ export const trackEvent = (eventName, eventParams = {}) => {
  * Mark the signed-in user as a party organizer (GA4 user property).
  */
 export function setOrganizerUserProperty() {
-  if (!analytics) return;
   try {
-    setUserProperties(analytics, { is_organizer: 'true' });
-  } catch (error) {
-    console.error('Firebase Analytics setUserProperties error:', error);
-  }
-  if (typeof window !== 'undefined' && window.gtag && GA_MEASUREMENT_ID) {
+    if (!analytics) return;
     try {
-      window.gtag('set', 'user_properties', { is_organizer: 'true' });
+      setUserProperties(analytics, { is_organizer: 'true' });
     } catch (error) {
-      console.error('Google Analytics user properties error:', error);
+      console.error('Firebase Analytics setUserProperties error:', error);
     }
+    if (typeof window !== 'undefined' && window.gtag && GA_MEASUREMENT_ID) {
+      try {
+        window.gtag('set', 'user_properties', { is_organizer: 'true' });
+      } catch (error) {
+        console.error('Google Analytics user properties error:', error);
+      }
+    }
+  } catch (error) {
+    console.error('Analytics setOrganizerUserProperty error:', error);
   }
 }
 
@@ -201,15 +215,19 @@ export const trackLogin = (method) => {
  * @param {object} partyData - Party data (party_id, title, date)
  */
 export const trackCreateParty = (partyData) => {
-  if (partyData?.title) {
-    setPartyAnalyticsHints({ title: partyData.title });
+  try {
+    if (partyData?.title) {
+      setPartyAnalyticsHints({ title: partyData.title });
+    }
+    trackEvent('create_party', {
+      party_id: partyData.party_id,
+      has_title: !!partyData.title,
+      has_date: !!partyData.date,
+      is_test: computeClientIsTest({ title: partyData.title }),
+    });
+  } catch (error) {
+    console.error('Analytics trackCreateParty error:', error);
   }
-  trackEvent('create_party', {
-    party_id: partyData.party_id,
-    has_title: !!partyData.title,
-    has_date: !!partyData.date,
-    is_test: computeClientIsTest({ title: partyData.title }),
-  });
 };
 
 /**

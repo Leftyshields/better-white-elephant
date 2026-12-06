@@ -26,7 +26,9 @@ import {
   buildDefaultEventParameters,
   captureInternalTrafficFlag,
   computeClientIsTest,
+  hasGameCompleteBeenSent,
   isInternalTraffic,
+  markGameCompleteSent,
   resolveEnvironment,
 } from '../../utils/analyticsContext.js';
 
@@ -67,6 +69,24 @@ describe('analyticsContext', () => {
     expect(resolveEnvironment('stealorreveal.com')).toBe('production');
     expect(resolveEnvironment('localhost')).toBe('development');
     expect(resolveEnvironment('better-white-elephant.web.app')).toBe('preview');
+  });
+
+  it('storage helpers do not throw when localStorage throws', () => {
+    const deny = () => {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    };
+    const throwingStorage = { getItem: deny, setItem: deny };
+    vi.stubGlobal('localStorage', throwingStorage);
+    window.localStorage = throwingStorage;
+
+    expect(() => captureInternalTrafficFlag()).not.toThrow();
+    window.location.search = '?internal=1';
+    expect(() => captureInternalTrafficFlag()).not.toThrow();
+    expect(isInternalTraffic('stealorreveal.com')).toBe(false);
+    expect(hasGameCompleteBeenSent('party-x', throwingStorage)).toBe(false);
+    expect(() => markGameCompleteSent('party-x', throwingStorage)).not.toThrow();
+    expect(() => trackCreateParty({ party_id: 'p', title: 'Latest gifts', date: '' })).not.toThrow();
+    expect(() => setOrganizerUserProperty()).not.toThrow();
   });
 
   it('traffic_type internal for localhost and after /?internal=1', () => {

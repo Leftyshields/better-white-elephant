@@ -150,7 +150,9 @@ Complete list of analytics events tracked in StealOrReveal, for building dashboa
 **Location**: `client/src/hooks/useGameEngine.js`  
 **When**: Game ends (via `game-ended` socket event), **once per party**, from the **host browser only** (`party.adminId` equals signed-in uid). Deduped with `localStorage` key `sor_gc_{partyId}`.
 
-**Key Metric**: Use this to calculate completion rate (game_complete / start_game)
+**Baseline note (Product)**: From this deploy forward, `game_complete` is **host-only and once per game**. It is **not comparable** to historical GA4 counts that fired once per connected player (for example, ~86 YTD events before the fix). Treat the **2026 baseline as starting fresh at deploy** for `game_complete` in GA4. For headline “how many games completed” counts, use the Firestore **`gameMetrics`** aggregate (source of truth); GA4 is a cross-check only.
+
+**Key Metric**: Use this to calculate completion rate (game_complete / start_game) **within the post-deploy period only**
 
 ---
 

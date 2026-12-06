@@ -11,6 +11,36 @@ const TITLE_TEST_RE = /\b(play)?test/i;
 
 const PRODUCTION_HOST = 'stealorreveal.com';
 
+function resolveStorage(storage) {
+  if (storage) return storage;
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function safeGetItem(storage, key) {
+  const resolved = resolveStorage(storage);
+  if (!resolved || !key) return null;
+  try {
+    return resolved.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSetItem(storage, key, value) {
+  const resolved = resolveStorage(storage);
+  if (!resolved || !key) return;
+  try {
+    resolved.setItem(key, value);
+  } catch {
+    // Storage may be disabled or throw in private mode; analytics must not break the app.
+  }
+}
+
 export function isInternalHostname(hostname) {
   if (!hostname) return false;
   const lower = hostname.toLowerCase();
@@ -41,13 +71,13 @@ export function captureInternalTrafficFlag() {
   if (typeof window === 'undefined') return;
   const params = new URLSearchParams(window.location.search);
   if (params.get('internal') === '1') {
-    localStorage.setItem(INTERNAL_TRAFFIC_STORAGE_KEY, '1');
+    safeSetItem(null, INTERNAL_TRAFFIC_STORAGE_KEY, '1');
   }
 }
 
 export function isInternalTraffic(hostname = typeof window !== 'undefined' ? window.location.hostname : '') {
   if (typeof window === 'undefined') return false;
-  if (localStorage.getItem(INTERNAL_TRAFFIC_STORAGE_KEY) === '1') return true;
+  if (safeGetItem(null, INTERNAL_TRAFFIC_STORAGE_KEY) === '1') return true;
   return isInternalHostname(hostname);
 }
 
@@ -80,14 +110,14 @@ export function gameCompleteStorageKey(partyId) {
   return `${GAME_COMPLETE_STORAGE_PREFIX}${partyId}`;
 }
 
-export function hasGameCompleteBeenSent(partyId, storage = typeof window !== 'undefined' ? window.localStorage : null) {
-  if (!partyId || !storage) return false;
-  return storage.getItem(gameCompleteStorageKey(partyId)) === '1';
+export function hasGameCompleteBeenSent(partyId, storage) {
+  if (!partyId) return false;
+  return safeGetItem(storage, gameCompleteStorageKey(partyId)) === '1';
 }
 
-export function markGameCompleteSent(partyId, storage = typeof window !== 'undefined' ? window.localStorage : null) {
-  if (!partyId || !storage) return;
-  storage.setItem(gameCompleteStorageKey(partyId), '1');
+export function markGameCompleteSent(partyId, storage) {
+  if (!partyId) return;
+  safeSetItem(storage, gameCompleteStorageKey(partyId), '1');
 }
 
 /**
