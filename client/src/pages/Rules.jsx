@@ -2,6 +2,7 @@
  * Formal White Elephant rules page
  */
 import { SEO } from '../components/SEO.jsx';
+import { Footer } from '../components/Footer.jsx';
 import { RulesContent } from '../components/RulesContent.jsx';
 import { RULES_SEO } from '../utils/landingMarketingCopy.js';
 import { RULES_FAQS } from '../seo/rulesFaq.js';
@@ -18,6 +19,7 @@ export function Rules() {
         jsonLd={faqPageJsonLd(RULES_FAQS, absoluteUrl('/rules'))}
       />
       <RulesContent variant="rules" />
+      <Footer />
     </>
   );
 }

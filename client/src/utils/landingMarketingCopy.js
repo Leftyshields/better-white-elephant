@@ -1,6 +1,7 @@
 /**
  * Canonical user-facing marketing copy for the landing page and shared SEO strings.
  */
+import { FREE_CLAIM } from './freeOffer.js';
 
 export const SEO_DEFAULT_DESCRIPTION =
   'A free online White Elephant gift exchange, or Dirty Santa, played live in your browser on Zoom, Teams, or Meet. Guests join with a link or party code.';
@@ -63,18 +64,88 @@ export const RULES_SEO = {
   rulesTitle: 'How to Play White Elephant: The Rules',
   rulesDescription:
     'How to play White Elephant, plus StealOrReveal White Elephant rules: turns, steal limits, frozen gifts, the first player\'s final turn, and boomerang mode.',
-  howToPlayTitle: 'How to Play Virtual White Elephant',
+  // [S:htp.title] / [S:htp.meta]
+  howToPlayTitle: 'How to Play StealOrReveal: Turns and Steals',
   howToPlayDescription:
-    'How to host and play a virtual White Elephant or Dirty Santa on a video call. Guests join with a link or party code. Turns, steals, freezes, and shipping.',
+    'How to host and play a White Elephant or Dirty Santa game on a video call. Guests join with a link or party code. Turns, steals, freezes, and shipping.',
   /** @deprecated use rulesDescription / howToPlayDescription */
   description:
     'How to play a virtual White Elephant, or Dirty Santa, on StealOrReveal. Turns, steals, frozen gifts, and how shipping works after the game.',
 };
 
+// [S:vwe.title] / [S:vwe.meta]
 export const VIRTUAL_WE_SEO = {
-  title: 'Host a Free Virtual White Elephant on Zoom',
-  description:
-    'Host a free virtual White Elephant, or a Zoom White Elephant, live in your browser. Works on Zoom, Teams, or Meet. Guests join with a link or party code.',
+  title: 'Free Virtual White Elephant Game on Zoom',
+  description: `Host a virtual White Elephant on Zoom, Teams, or Meet, ${FREE_CLAIM}. Guests join with a link or party code.`,
+};
+
+/** [S:vwe.h1] */
+export const VIRTUAL_WE_H1 = 'Free virtual White Elephant for remote teams';
+
+/** [S:vwe.intro] */
+export const VIRTUAL_WE_INTRO = [
+  "A virtual White Elephant is a gift exchange you play over a video call. Gifts start wrapped. On your turn, you reveal a wrapped gift or steal one that's already open. It's the same steal-and-swap game as Dirty Santa and Yankee Swap, played from wherever everyone is.",
+  'StealOrReveal is a free online White Elephant gift exchange built for distributed teams. Everyone stays on the Zoom, Teams, or Meet call they already planned. The game runs in the browser, keeps turn order honest, and handles steals without a spreadsheet.',
+];
+
+/** [S:vwe.free.p1] [S:vwe.free.p2] */
+export const VIRTUAL_WE_FREE = {
+  heading: 'Is it free?',
+  paragraphs: [
+    `Yes. Hosting a virtual White Elephant on StealOrReveal is ${FREE_CLAIM}. Host as many games as you like. A party needs at least 2 players and can hold up to 30 spots.`,
+    'Guests do not need an account. They open your link or enter the 8-character party code, then add a gift. The host signs in with Google to start the party.',
+  ],
+};
+
+/** [S:vwe.how.lead] */
+export const VIRTUAL_WE_HOW_LEAD =
+  'StealOrReveal runs in the browser beside your video call, so it works with Zoom, Teams, Meet, or any video call your group already uses. There is no separate install. Here is how a game goes from start to finish.';
+
+/** [S:vwe.how.h2] */
+export const VIRTUAL_WE_HOW_HEADING =
+  'How to play a virtual White Elephant on Zoom, Teams, or Meet';
+
+/** [S:vwe.steal.*] */
+export const VIRTUAL_WE_STEAL = {
+  heading: 'Steal rules for a video call',
+  paragraphs: [
+    'StealOrReveal runs the standard steal-and-swap rules for you, so nobody has to keep score by hand on the call. The host sets the steal limit before the game starts, and the default is 3. When a gift reaches that limit, it freezes and cannot be stolen again.',
+    "If someone steals your gift, you go next. You cannot steal a gift straight back. Reveal a wrapped gift or steal a different one, and you can try for it again on a later turn if it hasn't frozen. In standard mode, the first player gets one final turn at the end.",
+  ],
+  rulesLinkText: 'full White Elephant rules',
+};
+
+/** [S:vwe.ship.*] */
+export const VIRTUAL_WE_SHIP = {
+  heading: 'Gifts and shipping',
+  paragraphs: [
+    'Guests paste a link from Amazon or Etsy, or type the gift details in.',
+    'When the game ends, each winner adds a shipping address on the end screen for the person mailing the gift. Addresses auto-delete 30 days later.',
+  ],
+};
+
+/** [S:vwe.hr.p] */
+export const VIRTUAL_WE_HR_BODY =
+  'Set a price limit and rules before kickoff so everyone sees the same expectations. Guests join with a link or party code. No separate install. When you are done, shipping addresses live on the end screen and auto-delete 30 days later.';
+
+/** [S:vwe.updated] */
+export const VIRTUAL_WE_LAST_UPDATED = 'December 2026';
+
+/** [S:htp.h1] [S:htp.intro] [S:htp.toplink] */
+export const HOW_TO_COPY = {
+  h1: 'How to Play StealOrReveal',
+  intro:
+    'Host a game on the video call you already use. Guests join in the browser with a link or party code. StealOrReveal runs turns, steals, and freezes.',
+  toplinkPrefix: 'New here? Read how to ',
+  toplinkLink: 'host a free virtual White Elephant on Zoom, Teams, or Meet',
+  toplinkSuffix: '.',
+};
+
+/** [S:rules.toplink] */
+export const RULES_TOPLINK = {
+  prefix: 'Playing over video? See how to ',
+  link: 'host a free virtual White Elephant on Zoom, Teams, or Meet',
+  suffix: '.',
 };
 
 export const DIRTY_SANTA_SEO = {

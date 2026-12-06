@@ -13,7 +13,7 @@ import {
   TruckIcon,
   GiftIcon,
 } from '@heroicons/react/24/outline';
-import { LANDING_COPY } from '../utils/landingMarketingCopy.js';
+import { HOW_TO_COPY, LANDING_COPY, RULES_TOPLINK } from '../utils/landingMarketingCopy.js';
 import { HOW_TO_FAQS } from '../seo/howToFaq.js';
 import { RULES_FAQS } from '../seo/rulesFaq.js';
 
@@ -48,12 +48,16 @@ function HowToBody() {
         <div className="flex items-center justify-center gap-4 mb-6">
           <div className="text-6xl animate-bounce">🎁</div>
           <h1 className="text-5xl md:text-6xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-purple-300 to-pink-300">
-            How to Play
+            {HOW_TO_COPY.h1}
           </h1>
         </div>
-        <p className="text-xl text-slate-300 max-w-2xl mx-auto">
-          Host a virtual White Elephant on the video call you already use. Guests join in the browser
-          with a link or party code. StealOrReveal runs turns, steals, and freezes.
+        <p className="text-xl text-slate-300 max-w-2xl mx-auto">{HOW_TO_COPY.intro}</p>
+        <p className="text-slate-400 mt-4 max-w-2xl mx-auto">
+          {HOW_TO_COPY.toplinkPrefix}
+          <Link to="/virtual-white-elephant" className="text-purple-300 hover:text-white underline">
+            {HOW_TO_COPY.toplinkLink}
+          </Link>
+          {HOW_TO_COPY.toplinkSuffix}
         </p>
       </div>
 
@@ -179,6 +183,13 @@ function RulesBody() {
         <p className="text-xl text-slate-300 max-w-2xl mx-auto">
           How StealOrReveal enforces White Elephant (Dirty Santa) play: one gift per person, steal
           chains, freezes, and the Player 1 final turn in standard mode.
+        </p>
+        <p className="text-slate-400 mt-4 max-w-2xl mx-auto">
+          {RULES_TOPLINK.prefix}
+          <Link to="/virtual-white-elephant" className="text-purple-300 hover:text-white underline">
+            {RULES_TOPLINK.link}
+          </Link>
+          {RULES_TOPLINK.suffix}
         </p>
       </div>
 
