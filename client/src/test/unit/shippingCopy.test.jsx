@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { HelmetProvider } from 'react-helmet-async';
+import { MemoryRouter } from 'react-router-dom';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -19,6 +22,9 @@ const AUTO_PILOT_BODY =
 
 const RULES_AFTER_GAME =
   'After the game, add your shipping address on the end screen so the person mailing your gift can ship it. It auto-deletes 30 days after the game ends.';
+
+const PRIVACY_ANONYMOUS_GAME_TOTALS =
+  "After that, we keep one anonymous record for each game with only counts, times, and statuses: how many spots it had and how many were active, whether it finished, was abandoned or cancelled, or was a test game, and when it was created, started, and ended. It holds no game title, names, emails, account IDs, or gift details, and it isn't visible in the app. We use these records to understand how the Service is used and what it costs to run, and we haven't set an end date for keeping them yet.";
 
 describe('Copywriter shipping / retention strings', () => {
   it('Auto-Pilot Logistics card body', () => {
@@ -42,6 +48,23 @@ describe('Copywriter shipping / retention strings', () => {
     );
   });
 
+  it('Privacy Data Retention: anonymous per-game totals after 30-day deletion', () => {
+    expect(privacySource).toContain(PRIVACY_ANONYMOUS_GAME_TOTALS);
+  });
+
+  it('Privacy page renders anonymous per-game totals in section 5', async () => {
+    const { Privacy } = await import('../../pages/Privacy.jsx');
+    render(
+      <HelmetProvider>
+        <MemoryRouter>
+          <Privacy />
+        </MemoryRouter>
+      </HelmetProvider>,
+    );
+    expect(screen.getByText(PRIVACY_ANONYMOUS_GAME_TOTALS)).toBeInTheDocument();
+    expect(screen.getByText(/Last updated: December 6, 2026/)).toBeInTheDocument();
+  });
+
   it('Privacy Data Retention bullets for game, fulfillment, and gift links', () => {
     expect(privacySource).toContain(
       '<strong>Game and Party Data:</strong> Auto-deletes 30 days after the game ends.',
@@ -56,7 +79,7 @@ describe('Copywriter shipping / retention strings', () => {
 
   it('Privacy last updated uses PRIVACY_LAST_UPDATED; Terms still uses shared LEGAL_LAST_UPDATED', () => {
     expect(LEGAL_LAST_UPDATED).toBe('November 11, 2026');
-    expect(PRIVACY_LAST_UPDATED).toBe('November 12, 2026');
+    expect(PRIVACY_LAST_UPDATED).toBe('December 6, 2026');
     expect(privacySource).toContain('Last updated: {PRIVACY_LAST_UPDATED}');
     expect(privacySource).not.toContain('LEGAL_LAST_UPDATED');
     expect(termsSource).toContain('Last updated: {LEGAL_LAST_UPDATED}');
