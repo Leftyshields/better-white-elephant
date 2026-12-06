@@ -20,18 +20,23 @@ function globToRegExp(source) {
   return new RegExp(`^${escaped}$`);
 }
 
-function cacheControlFor(path) {
+function headerValueFor(path, key) {
+  const keyLower = key.toLowerCase();
   let value;
   for (const rule of firebaseJson.hosting.headers ?? []) {
     if (!rule.source) continue;
     if (globToRegExp(rule.source).test(path)) {
       const header = (rule.headers ?? []).find(
-        (h) => String(h.key).toLowerCase() === 'cache-control',
+        (h) => String(h.key).toLowerCase() === keyLower,
       );
       if (header) value = header.value;
     }
   }
   return value;
+}
+
+function cacheControlFor(path) {
+  return headerValueFor(path, 'Cache-Control');
 }
 
 describe('Firebase Hosting cache headers (G15)', () => {
@@ -66,5 +71,20 @@ describe('Firebase Hosting cache headers (G15)', () => {
 
   it('turns trailing slashes off so marketing URLs serve at the no-slash path', () => {
     expect(firebaseJson.hosting.trailingSlash).toBe(false);
+  });
+
+  it('sends Referrer-Policy: strict-origin-when-cross-origin on all paths via the ** rule', () => {
+    const globalRule = firebaseJson.hosting.headers.find((r) => r.source === '**');
+    expect(globalRule).toBeDefined();
+    const header = (globalRule.headers ?? []).find(
+      (h) => String(h.key).toLowerCase() === 'referrer-policy',
+    );
+    expect(header?.value).toBe('strict-origin-when-cross-origin');
+    expect(headerValueFor('/join', 'Referrer-Policy')).toBe(
+      'strict-origin-when-cross-origin',
+    );
+    expect(headerValueFor('/assets/index-q0AChdQ2.js', 'Referrer-Policy')).toBe(
+      'strict-origin-when-cross-origin',
+    );
   });
 });
