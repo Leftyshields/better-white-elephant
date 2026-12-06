@@ -57,6 +57,10 @@ const footerSource = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), '../../components/Footer.jsx'),
   'utf8',
 );
+const rulesContentSource = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), '../../components/RulesContent.jsx'),
+  'utf8',
+);
 
 function renderWithApp(ui, { route = '/' } = {}) {
   return render(
@@ -156,6 +160,18 @@ describe('header logo and noindex', () => {
       const robots = document.querySelector('meta[name="robots"]');
       expect(robots?.getAttribute('content')).toBe('noindex, nofollow');
     });
+  });
+});
+
+describe('how-to-play mobile hero layout', () => {
+  it('uses wrap-safe responsive classes on the how-to-play H1 row', () => {
+    const h1Idx = rulesContentSource.indexOf('{HOW_TO_COPY.h1}');
+    expect(h1Idx).toBeGreaterThan(-1);
+    const block = rulesContentSource.slice(h1Idx - 400, h1Idx + 80);
+    expect(block).toMatch(/flex-col sm:flex-row/);
+    expect(block).toMatch(/text-4xl sm:text-5xl/);
+    expect(block).toMatch(/min-w-0/);
+    expect(block).toMatch(/break-words/);
   });
 });
 

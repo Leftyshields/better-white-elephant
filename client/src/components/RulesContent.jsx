@@ -45,9 +45,9 @@ function HowToBody() {
   return (
     <>
       <div className="text-center mb-16">
-        <div className="flex items-center justify-center gap-4 mb-6">
-          <div className="text-6xl animate-bounce">🎁</div>
-          <h1 className="text-5xl md:text-6xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-purple-300 to-pink-300">
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-6">
+          <div className="text-6xl animate-bounce shrink-0">🎁</div>
+          <h1 className="min-w-0 break-words text-4xl sm:text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-purple-300 to-pink-300">
             {HOW_TO_COPY.h1}
           </h1>
         </div>

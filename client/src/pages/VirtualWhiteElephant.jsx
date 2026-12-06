@@ -122,15 +122,24 @@ export function VirtualWhiteElephant() {
 
           <p className="text-slate-400 mb-10">
             Prefer step-by-step play help?{' '}
-            <Link to="/how-to-play" className="text-purple-300 hover:text-white underline">
+            <Link
+              to="/how-to-play"
+              className="inline-block py-2 text-purple-300 hover:text-white underline"
+            >
               How to play
             </Link>
             {' · '}
-            <Link to="/rules" className="text-purple-300 hover:text-white underline">
+            <Link
+              to="/rules"
+              className="inline-block py-2 text-purple-300 hover:text-white underline"
+            >
               Full rules
             </Link>
             {' · '}
-            <Link to="/dirty-santa-online" className="text-purple-300 hover:text-white underline">
+            <Link
+              to="/dirty-santa-online"
+              className="inline-block py-2 text-purple-300 hover:text-white underline"
+            >
               Dirty Santa online
             </Link>
           </p>
@@ -148,7 +157,7 @@ export function VirtualWhiteElephant() {
             >
               {LANDING_COPY.primaryCta}
             </Link>
-            <p className="text-sm text-slate-500 mt-4">Last updated {VIRTUAL_WE_LAST_UPDATED}</p>
+            <p className="text-sm text-slate-400 mt-4">Last updated {VIRTUAL_WE_LAST_UPDATED}</p>
           </div>
         </article>
         <Footer />
