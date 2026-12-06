@@ -21,22 +21,315 @@ import {
 
 // Initialize Google Analytics if ID is provided
 const GA_MEASUREMENT_ID = import.meta.env.VITE_GA_MEASUREMENT_ID;
+const FIREBASE_MEASUREMENT_ID = import.meta.env.VITE_FIREBASE_MEASUREMENT_ID;
 
-if (GA_MEASUREMENT_ID && typeof window !== 'undefined') {
-  // Load Google Analytics script
+/** Campaign and click IDs kept on page_location for GA4 attribution (hash and other query params are dropped). */
+const ANALYTICS_PAGE_LOCATION_QUERY_KEYS = new Set([
+  'utm_source',
+  'utm_medium',
+  'utm_campaign',
+  'utm_term',
+  'utm_content',
+  'utm_id',
+  'gclid',
+  'msclkid',
+  'gbraid',
+  'wbraid',
+  'dclid',
+  'srsltid',
+]);
+
+const PENDING_PAGE_VIEWS_MAX = 10;
+const PARTY_ANALYTICS_PAGE_TITLE = 'Party | StealOrReveal';
+
+function currentPathname() {
+  if (typeof window === 'undefined') {
+    return '/';
+  }
+  return window.location.pathname || '/';
+}
+
+function isPartyAnalyticsPath(pathname) {
+  return pathname === '/party' || pathname.startsWith('/party/');
+}
+
+function analyticsPageTitle(pathname) {
+  if (isPartyAnalyticsPath(pathname)) {
+    return PARTY_ANALYTICS_PAGE_TITLE;
+  }
+  if (typeof document !== 'undefined' && document.title) {
+    return document.title;
+  }
+  return 'StealOrReveal';
+}
+
+function analyticsMeasurementIdsMatch() {
+  return Boolean(
+    GA_MEASUREMENT_ID &&
+      FIREBASE_MEASUREMENT_ID &&
+      GA_MEASUREMENT_ID === FIREBASE_MEASUREMENT_ID,
+  );
+}
+
+function sanitizeAnalyticsLocation(origin, pathname, searchString) {
+  const path = `${origin}${pathname}`;
+  if (!searchString) {
+    return path;
+  }
+  const incoming = new URLSearchParams(
+    searchString.startsWith('?') ? searchString : `?${searchString}`,
+  );
+  const allowed = new URLSearchParams();
+  for (const key of ANALYTICS_PAGE_LOCATION_QUERY_KEYS) {
+    const value = incoming.get(key);
+    if (value !== null) {
+      allowed.set(key, value);
+    }
+  }
+  const qs = allowed.toString();
+  return qs ? `${path}?${qs}` : path;
+}
+
+function analyticsPageLocation(pathname) {
+  if (typeof window === 'undefined') {
+    return pathname;
+  }
+  const origin = window.location?.origin || '';
+  return sanitizeAnalyticsLocation(origin, pathname, window.location?.search || '');
+}
+
+/** @type {string | null} */
+let lastSanitizedPageLocation = null;
+
+function sanitizeDocumentReferrer(referrer) {
+  if (!referrer) {
+    return null;
+  }
+  try {
+    const refUrl = new URL(referrer);
+    if (typeof window !== 'undefined' && refUrl.origin === window.location?.origin) {
+      return sanitizeAnalyticsLocation(refUrl.origin, refUrl.pathname, refUrl.search);
+    }
+    return `${refUrl.origin}${refUrl.pathname}`;
+  } catch {
+    return null;
+  }
+}
+
+function resolvePageReferrer() {
+  if (lastSanitizedPageLocation) {
+    return lastSanitizedPageLocation;
+  }
+  if (typeof document === 'undefined') {
+    return null;
+  }
+  return sanitizeDocumentReferrer(document.referrer);
+}
+
+function buildSanitizedPageContext(pathname) {
+  const page_location = analyticsPageLocation(pathname);
+  const page_referrer = resolvePageReferrer();
+  const params = {
+    page_title: analyticsPageTitle(pathname),
+    page_location,
+  };
+  if (page_referrer) {
+    params.page_referrer = page_referrer;
+  }
+  return params;
+}
+
+/** @type {Record<string, string> | null} */
+let activeSanitizedPageContext = null;
+
+function pageContextGtagFields(page) {
+  const fields = {
+    page_title: page.page_title,
+    page_location: page.page_location,
+  };
+  if (page.page_referrer) {
+    fields.page_referrer = page.page_referrer;
+  }
+  return fields;
+}
+
+function applyGtagPageContext(page) {
+  if (typeof window === 'undefined' || !window.gtag) {
+    return;
+  }
+  const fields = pageContextGtagFields(page);
+  try {
+    window.gtag('set', fields);
+    if (GA_MEASUREMENT_ID) {
+      window.gtag('config', GA_MEASUREMENT_ID, { send_page_view: false, ...fields });
+    }
+  } catch (error) {
+    console.error('Google Analytics page context error:', error);
+  }
+}
+
+function getExplicitPageFieldsForEvent() {
+  const page = activeSanitizedPageContext || buildSanitizedPageContext(currentPathname());
+  return pageContextGtagFields(page);
+}
+
+/**
+ * Push sanitized page_title, page_location, and page_referrer into gtag and Firebase defaults.
+ */
+export function syncAnalyticsPageContext(pathname) {
+  activeSanitizedPageContext = buildSanitizedPageContext(pathname);
+  applyGtagPageContext(activeSanitizedPageContext);
+  applyFirebaseDefaultEventParameters();
+}
+
+/**
+ * Sanitized Firebase Analytics init config (and gtag set/config) for the given pathname.
+ */
+export function buildFirebaseAnalyticsInitConfig(pathname = currentPathname()) {
+  activeSanitizedPageContext = buildSanitizedPageContext(pathname);
+  applyGtagPageContext(activeSanitizedPageContext);
+  return { send_page_view: false, ...pageContextGtagFields(activeSanitizedPageContext) };
+}
+
+export function refreshFirebaseDefaultEventParameters() {
+  applyFirebaseDefaultEventParameters();
+}
+
+function installGtagLoader() {
+  if (!GA_MEASUREMENT_ID || typeof window === 'undefined') {
+    return;
+  }
+  window.dataLayer = window.dataLayer || [];
+  if (window.gtag) {
+    return;
+  }
   const script1 = document.createElement('script');
   script1.async = true;
   script1.src = `https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`;
   document.head.appendChild(script1);
 
-  // Initialize gtag
-  window.dataLayer = window.dataLayer || [];
   function gtag() {
     window.dataLayer.push(arguments);
   }
   window.gtag = gtag;
-  gtag('js', new Date());
-  gtag('config', GA_MEASUREMENT_ID);
+}
+
+function bootstrapBrowserAnalytics() {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    installGtagLoader();
+    if (GA_MEASUREMENT_ID && window.gtag) {
+      window.gtag('js', new Date());
+      syncAnalyticsPageContext(currentPathname());
+      return;
+    }
+    activeSanitizedPageContext = buildSanitizedPageContext(currentPathname());
+    applyFirebaseDefaultEventParameters();
+  } catch (error) {
+    console.error('Analytics bootstrap error:', error);
+  }
+}
+
+function commitSanitizedPageLocation(pageLocation) {
+  lastSanitizedPageLocation = pageLocation;
+}
+
+/** @type {Array<Record<string, unknown>>} */
+const pendingPageViews = [];
+
+let firebaseAnalyticsSupportResolved = false;
+let firebaseAnalyticsSupported = false;
+
+/**
+ * Called when Firebase isSupported() finishes (including unsupported environments).
+ */
+export function notifyFirebaseAnalyticsSupport(supported) {
+  firebaseAnalyticsSupportResolved = true;
+  firebaseAnalyticsSupported = supported;
+  if (!supported) {
+    pendingPageViews.length = 0;
+  }
+}
+
+function enqueuePendingPageView(params) {
+  if (typeof params.page_location === 'string') {
+    commitSanitizedPageLocation(params.page_location);
+  }
+  pendingPageViews.push(params);
+  while (pendingPageViews.length > PENDING_PAGE_VIEWS_MAX) {
+    pendingPageViews.shift();
+  }
+}
+
+/** Reset SPA page_view referrer chain (unit tests). */
+export function resetAnalyticsPageViewState() {
+  lastSanitizedPageLocation = null;
+  pendingPageViews.length = 0;
+  activeSanitizedPageContext = null;
+  firebaseAnalyticsSupportResolved = false;
+  firebaseAnalyticsSupported = false;
+}
+
+function shouldQueuePageView() {
+  if (firebaseAnalyticsSupportResolved && !firebaseAnalyticsSupported) {
+    return false;
+  }
+  if (analytics) {
+    return false;
+  }
+  if (GA_MEASUREMENT_ID && typeof window !== 'undefined' && window.gtag) {
+    return false;
+  }
+  return Boolean(FIREBASE_MEASUREMENT_ID);
+}
+
+function shouldSendEventViaGtag(sentFirebase) {
+  if (typeof window === 'undefined' || !window.gtag || !GA_MEASUREMENT_ID) {
+    return false;
+  }
+  if (analyticsMeasurementIdsMatch()) {
+    return !sentFirebase;
+  }
+  return true;
+}
+
+function dispatchAnalyticsEvent(eventName, params) {
+  let sentFirebase = false;
+  if (analytics) {
+    try {
+      logEvent(analytics, eventName, params);
+      sentFirebase = true;
+    } catch (error) {
+      console.error('Firebase Analytics error:', error);
+    }
+  }
+
+  if (shouldSendEventViaGtag(sentFirebase)) {
+    try {
+      window.gtag('event', eventName, params);
+    } catch (error) {
+      console.error('Google Analytics error:', error);
+    }
+  }
+}
+
+/**
+ * Send page views queued before Firebase Analytics finished initializing (Firebase-only config).
+ */
+export function flushPendingPageViews() {
+  if (pendingPageViews.length === 0) {
+    return;
+  }
+  if (!analytics && !(GA_MEASUREMENT_ID && typeof window !== 'undefined' && window.gtag)) {
+    return;
+  }
+  while (pendingPageViews.length > 0) {
+    const params = pendingPageViews.shift();
+    dispatchAnalyticsEvent('page_view', params);
+    commitSanitizedPageLocation(params.page_location);
+  }
 }
 
 /** @type {{ title?: string | null, participants?: unknown[] | null }} */
@@ -49,34 +342,27 @@ let partyAnalyticsHints = {};
 export function setPartyAnalyticsHints(hints) {
   try {
     partyAnalyticsHints = { ...partyAnalyticsHints, ...hints };
-    defaultParametersApplied = false;
-    ensureDefaultEventParameters();
+    applyFirebaseDefaultEventParameters();
   } catch (error) {
     console.error('Analytics setPartyAnalyticsHints error:', error);
   }
 }
 
-function applyDefaultEventParameters() {
-  if (typeof window === 'undefined' || !analytics) return;
+function buildFirebaseDefaultParameters() {
   captureInternalTrafficFlag();
-  const defaults = buildDefaultEventParameters(partyAnalyticsHints);
-  try {
-    setDefaultEventParameters(analytics, defaults);
-  } catch (error) {
-    console.error('Firebase Analytics default parameters error:', error);
-  }
+  const base = buildDefaultEventParameters(partyAnalyticsHints);
+  const page = activeSanitizedPageContext || buildSanitizedPageContext(currentPathname());
+  return { ...base, ...pageContextGtagFields(page) };
 }
 
-let defaultParametersApplied = false;
-
-function ensureDefaultEventParameters() {
+function applyFirebaseDefaultEventParameters() {
+  if (typeof window === 'undefined' || !analytics) {
+    return;
+  }
   try {
-    if (defaultParametersApplied) return;
-    defaultParametersApplied = true;
-    captureInternalTrafficFlag();
-    applyDefaultEventParameters();
+    setDefaultEventParameters(analytics, buildFirebaseDefaultParameters());
   } catch (error) {
-    console.error('Analytics ensureDefaultEventParameters error:', error);
+    console.error('Firebase Analytics default parameters error:', error);
   }
 }
 
@@ -102,6 +388,7 @@ const ALLOWED_EVENT_PARAM_KEYS = new Set([
   'milestone',
   'page',
   'page_location',
+  'page_referrer',
   'page_title',
   'participant_count',
   'party_id',
@@ -158,27 +445,19 @@ function eventParamsNeedGameContext(eventName, eventParams) {
  */
 export const trackEvent = (eventName, eventParams = {}) => {
   try {
-    ensureDefaultEventParameters();
+    if (!activeSanitizedPageContext) {
+      syncAnalyticsPageContext(currentPathname());
+    }
+    applyFirebaseDefaultEventParameters();
     const rawParams = eventParamsNeedGameContext(eventName, eventParams)
       ? mergeGameEventParams(eventParams)
       : eventParams;
-    const params = allowlistEventParams(rawParams);
+    const params = allowlistEventParams({
+      ...rawParams,
+      ...getExplicitPageFieldsForEvent(),
+    });
 
-    if (analytics) {
-      try {
-        logEvent(analytics, eventName, params);
-      } catch (error) {
-        console.error('Firebase Analytics error:', error);
-      }
-    }
-
-    if (typeof window !== 'undefined' && window.gtag && GA_MEASUREMENT_ID) {
-      try {
-        window.gtag('event', eventName, params);
-      } catch (error) {
-        console.error('Google Analytics error:', error);
-      }
-    }
+    dispatchAnalyticsEvent(eventName, params);
   } catch (error) {
     console.error('Analytics trackEvent error:', error);
   }
@@ -208,29 +487,25 @@ export function setOrganizerUserProperty() {
 }
 
 /**
- * Track page views
- * @param {string} pageName - Name of the page
- * @param {string} pagePath - Path of the page
+ * Track a single SPA page view (automatic GA page_view collection is disabled).
+ * @param {string} pathname - Route pathname without query or hash
  */
-export const trackPageView = (pageName, pagePath) => {
-  // Track with Firebase Analytics
-  trackEvent('page_view', {
-    page_title: pageName,
-    page_location: pagePath,
-  });
-
-  // Track with Google Analytics (uses page_view event automatically)
-  if (typeof window !== 'undefined' && window.gtag && GA_MEASUREMENT_ID) {
-    try {
-      window.gtag('config', GA_MEASUREMENT_ID, {
-        page_path: pagePath,
-        page_title: pageName,
-      });
-    } catch (error) {
-      console.error('Google Analytics page view error:', error);
+export const trackPageView = (pathname) => {
+  try {
+    syncAnalyticsPageContext(pathname);
+    const params = allowlistEventParams(buildSanitizedPageContext(pathname));
+    if (shouldQueuePageView()) {
+      enqueuePendingPageView(params);
+      return;
     }
+    dispatchAnalyticsEvent('page_view', params);
+    commitSanitizedPageLocation(params.page_location);
+  } catch (error) {
+    console.error('Analytics trackPageView error:', error);
   }
 };
+
+bootstrapBrowserAnalytics();
 
 /**
  * Track user sign up

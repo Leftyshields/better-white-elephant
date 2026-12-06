@@ -4,7 +4,7 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
-import { getAnalytics, isSupported } from 'firebase/analytics';
+import { initializeAnalytics, isSupported } from 'firebase/analytics';
 import { resolveAuthDomain } from './authDomain.js';
 
 const firebaseConfig = {
@@ -27,14 +27,41 @@ export const db = getFirestore(app);
 // Initialize Analytics (only in browser environment)
 let analytics = null;
 if (typeof window !== 'undefined') {
-  isSupported().then((supported) => {
-    if (supported) {
-      analytics = getAnalytics(app);
-    }
-  });
+  isSupported()
+    .then((supported) =>
+      import('./analytics.js')
+        .then((mod) => {
+          mod.notifyFirebaseAnalyticsSupport(supported);
+          if (!supported) {
+            return undefined;
+          }
+          try {
+            const pathname = window.location.pathname || '/';
+            const initConfig = mod.buildFirebaseAnalyticsInitConfig(pathname);
+            analytics = initializeAnalytics(app, {
+              config: initConfig,
+            });
+          } catch (error) {
+            console.error('Firebase Analytics initializeAnalytics error:', error);
+            mod.notifyFirebaseAnalyticsSupport(false);
+            return undefined;
+          }
+          mod.refreshFirebaseDefaultEventParameters();
+          return mod.flushPendingPageViews();
+        })
+        .catch((error) => {
+          console.error('Firebase Analytics analytics module error:', error);
+        }),
+    )
+    .catch((error) => {
+      console.error('Firebase Analytics isSupported error:', error);
+      void import('./analytics.js')
+        .then((mod) => mod.notifyFirebaseAnalyticsSupport(false))
+        .catch((importError) => {
+          console.error('Firebase Analytics analytics module import error:', importError);
+        });
+    });
 }
 
 export { analytics };
 export default app;
-
-
