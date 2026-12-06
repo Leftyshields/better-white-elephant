@@ -6,8 +6,10 @@ import {
   assertAppShell,
   assertSingleTitleAndDescription,
   countHeadTags,
+  assertJsonLdTypes,
   countMetaByAttr,
   dedupeHeadTags,
+  ldJsonScriptInnerText,
 } from '../../../../scripts/prerender-html.mjs';
 
 const firebaseJson = JSON.parse(
@@ -126,6 +128,14 @@ describe('prerender marketing artifacts', () => {
     expect(out).not.toMatch(
       /<meta[^>]*property="og:url"[^>]*content="https:\/\/stealorreveal\.com"[^>]*>/,
     );
+  });
+
+  it('extracts ld+json inner text without regex script-tag stripping', () => {
+    const tag =
+      '<script type="application/ld+json" data-rh="true">{"@type":"FAQPage","mainEntity":[]}</script>';
+    expect(ldJsonScriptInnerText(tag)).toBe('{"@type":"FAQPage","mainEntity":[]}');
+    const html = `<html><head>${tag}</head></html>`;
+    expect(() => assertJsonLdTypes(html, ['FAQPage'], '/test')).not.toThrow();
   });
 
   it('dedupes description when name comes after content', () => {

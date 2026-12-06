@@ -182,11 +182,20 @@ export function assertNoDuplicateSocialMetas(html, label) {
   }
 }
 
+/** Inner text of a matched ld+json script element (no regex tag stripping). */
+export function ldJsonScriptInnerText(scriptTag) {
+  const openEnd = scriptTag.indexOf('>');
+  if (openEnd === -1) return '';
+  const closeStart = scriptTag.lastIndexOf('</script>');
+  if (closeStart <= openEnd) return '';
+  return scriptTag.slice(openEnd + 1, closeStart);
+}
+
 export function assertJsonLdTypes(html, types, label) {
   const scripts = html.match(/<script[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/gi) || [];
   const found = new Set();
   for (const script of scripts) {
-    const body = script.replace(/<script[^>]*>|<\/script>/gi, '');
+    const body = ldJsonScriptInnerText(script);
     try {
       const parsed = JSON.parse(body);
       const nodes = parsed['@graph'] ? parsed['@graph'] : [parsed];
