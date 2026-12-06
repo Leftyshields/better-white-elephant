@@ -23,6 +23,7 @@ import {
   setPartyAnalyticsHints,
   trackEvent,
   trackGameComplete,
+  trackPageView,
 } from '../../utils/analytics.js';
 import {
   buildDefaultEventParameters,
@@ -184,5 +185,90 @@ describe('trackCreateParty and organizer property', () => {
       environment: 'production',
       is_test: 'false',
     });
+  });
+});
+
+describe('trackPageView', () => {
+  const gtagMock = vi.fn();
+
+  beforeEach(() => {
+    logEvent.mockClear();
+    gtagMock.mockClear();
+    document.title = "You're invited to Leaked Name | StealOrReveal";
+    vi.stubGlobal('window', {
+      location: { hostname: 'stealorreveal.com', origin: 'https://stealorreveal.com', search: '' },
+      gtag: gtagMock,
+      localStorage: {
+        store: {},
+        getItem(key) {
+          return this.store[key] ?? null;
+        },
+        setItem(key, value) {
+          this.store[key] = value;
+        },
+      },
+    });
+  });
+
+  it('uses a fixed analytics title on /party/ paths even when document.title has the party name', () => {
+    trackPageView('/party/abc123');
+    expect(logEvent).toHaveBeenCalledTimes(1);
+    expect(logEvent).toHaveBeenCalledWith(
+      {},
+      'page_view',
+      expect.objectContaining({
+        page_title: 'Party | StealOrReveal',
+        page_location: 'https://stealorreveal.com/party/abc123',
+      }),
+    );
+    const params = logEvent.mock.calls[0][2];
+    expect(params.page_title).not.toContain('Leaked Name');
+  });
+
+  it('uses document.title on non-party paths', () => {
+    document.title = 'Rules | StealOrReveal';
+    trackPageView('/rules');
+    expect(logEvent).toHaveBeenCalledWith(
+      {},
+      'page_view',
+      expect.objectContaining({
+        page_title: 'Rules | StealOrReveal',
+        page_location: 'https://stealorreveal.com/rules',
+      }),
+    );
+  });
+
+  it('forwards page_view to gtag with the same params when a measurement id is set', async () => {
+    vi.stubEnv('VITE_GA_MEASUREMENT_ID', 'G-TESTID');
+    vi.resetModules();
+    const gtagFn = vi.fn();
+    document.head.appendChild = vi.fn();
+    vi.stubGlobal('window', {
+      location: { hostname: 'stealorreveal.com', origin: 'https://stealorreveal.com', search: '' },
+      gtag: gtagFn,
+      dataLayer: [],
+      localStorage: {
+        store: {},
+        getItem(key) {
+          return this.store[key] ?? null;
+        },
+        setItem(key, value) {
+          this.store[key] = value;
+        },
+      },
+    });
+    const { trackPageView: trackPageViewWithGa } = await import('../../utils/analytics.js');
+    window.gtag = gtagFn;
+    trackPageViewWithGa('/party/secret-id');
+    expect(gtagFn).toHaveBeenCalledWith(
+      'event',
+      'page_view',
+      expect.objectContaining({
+        page_title: 'Party | StealOrReveal',
+        page_location: 'https://stealorreveal.com/party/secret-id',
+      }),
+    );
+    vi.unstubAllEnvs();
+    vi.resetModules();
   });
 });

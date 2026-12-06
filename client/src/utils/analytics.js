@@ -36,7 +36,30 @@ if (GA_MEASUREMENT_ID && typeof window !== 'undefined') {
   }
   window.gtag = gtag;
   gtag('js', new Date());
-  gtag('config', GA_MEASUREMENT_ID);
+  gtag('config', GA_MEASUREMENT_ID, { send_page_view: false });
+}
+
+const PARTY_ANALYTICS_PAGE_TITLE = 'Party | StealOrReveal';
+
+function isPartyAnalyticsPath(pathname) {
+  return pathname === '/party' || pathname.startsWith('/party/');
+}
+
+function analyticsPageTitle(pathname) {
+  if (isPartyAnalyticsPath(pathname)) {
+    return PARTY_ANALYTICS_PAGE_TITLE;
+  }
+  if (typeof document !== 'undefined' && document.title) {
+    return document.title;
+  }
+  return 'StealOrReveal';
+}
+
+function analyticsPageLocation(pathname) {
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}${pathname}`;
+  }
+  return pathname;
 }
 
 /** @type {{ title?: string | null, participants?: unknown[] | null }} */
@@ -208,28 +231,14 @@ export function setOrganizerUserProperty() {
 }
 
 /**
- * Track page views
- * @param {string} pageName - Name of the page
- * @param {string} pagePath - Path of the page
+ * Track a single SPA page view (automatic GA page_view collection is disabled).
+ * @param {string} pathname - Route pathname without query or hash
  */
-export const trackPageView = (pageName, pagePath) => {
-  // Track with Firebase Analytics
+export const trackPageView = (pathname) => {
   trackEvent('page_view', {
-    page_title: pageName,
-    page_location: pagePath,
+    page_title: analyticsPageTitle(pathname),
+    page_location: analyticsPageLocation(pathname),
   });
-
-  // Track with Google Analytics (uses page_view event automatically)
-  if (typeof window !== 'undefined' && window.gtag && GA_MEASUREMENT_ID) {
-    try {
-      window.gtag('config', GA_MEASUREMENT_ID, {
-        page_path: pagePath,
-        page_title: pageName,
-      });
-    } catch (error) {
-      console.error('Google Analytics page view error:', error);
-    }
-  }
 };
 
 /**

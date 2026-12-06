@@ -4,7 +4,7 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
-import { getAnalytics, isSupported } from 'firebase/analytics';
+import { initializeAnalytics, isSupported } from 'firebase/analytics';
 import { resolveAuthDomain } from './authDomain.js';
 
 const firebaseConfig = {
@@ -29,7 +29,11 @@ let analytics = null;
 if (typeof window !== 'undefined') {
   isSupported().then((supported) => {
     if (supported) {
-      analytics = getAnalytics(app);
+      analytics = initializeAnalytics(app, {
+        config: {
+          send_page_view: false,
+        },
+      });
     }
   });
 }

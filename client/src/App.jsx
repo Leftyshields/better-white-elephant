@@ -2,7 +2,7 @@
  * Main App Component
  */
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import { Header } from './components/Header.jsx';
 import { Home } from './pages/Home.jsx';
 import { Party } from './pages/Party.jsx';
@@ -22,10 +22,18 @@ import { SoundProvider } from './contexts/SoundContext.jsx';
 function PageViewTracker() {
   const location = useLocation();
 
-  useEffect(() => {
-    const pageName = location.pathname === '/' ? 'Home' : location.pathname.split('/')[1] || 'Home';
-    trackPageView(pageName, location.pathname);
-  }, [location]);
+  useLayoutEffect(() => {
+    let cancelled = false;
+    const frame = requestAnimationFrame(() => {
+      if (!cancelled) {
+        trackPageView(location.pathname);
+      }
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+    };
+  }, [location.pathname]);
 
   return null;
 }
