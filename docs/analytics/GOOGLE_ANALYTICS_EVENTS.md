@@ -284,7 +284,7 @@ Complete list of analytics events tracked in StealOrReveal, for building dashboa
 - Automatic GA4 `page_view` is **off**: Firebase Analytics init uses `send_page_view: false`, and gtag `config` uses `send_page_view: false`.
 - The app sends **one manual** `page_view` per SPA navigation via `trackPageView(pathname)` (query string and hash are not used to decide when to fire).
 - **`page_title`**: On `/party` and `/party/*`, analytics always sends `Party | StealOrReveal`. The browser tab title (`document.title`) is unchanged for users.
-- **`page_location` and `page_referrer`**: Built from origin + pathname plus only these query keys if present: `utm_source`, `utm_medium`, `utm_campaign`, `utm_term`, `utm_content`, `utm_id`, `gclid`, `msclkid`, `gbraid`, `wbraid`, `dclid`, `srsltid`. All other query parameters and the URL hash are dropped. Same-party referrer URLs use the same sanitization; external referrers keep origin + pathname only.
+- **`page_location` and `page_referrer`**: Built from origin + pathname plus only these query keys if present: `utm_source`, `utm_medium`, `utm_campaign`, `utm_term`, `utm_content`, `utm_id`, `gclid`, `msclkid`, `gbraid`, `wbraid`, `dclid`, `srsltid`. All other query parameters and the URL hash are dropped. Same-origin referrer URLs use the same sanitization; external referrers keep origin + pathname only.
 - **Default event parameters**: Current `page_title`, `page_location`, and `page_referrer` are set on gtag and Firebase `setDefaultEventParameters`, and merged into every `trackEvent` payload.
 
 **Baseline note (Product)**: From **December 6, 2026** (PR #186 deploy), `page_view` and all events that inherit default page fields are **not comparable** to earlier GA4 page and landing reports without splitting the time range at that date. **Landing page / page path labels change from Dec 6**: routes that differed only by non-UTM query params (for example invite or debug params) **collapse** into one sanitized `page_location`. **Party routes collapse in page titles**: `/party` and `/party/*` share one analytics title (`Party | StealOrReveal`) instead of varying tab titles. **Possible small one-time dip** in `page_view` volume around the deploy if the prior setup double-counted some route changes; trend lines should use **post-Dec 6 data only** for page views and page-scoped metrics. Custom events still carry the sanitized page fields on every hit for consistent attribution within the post-baseline period.
@@ -386,7 +386,7 @@ Complete list of analytics events tracked in StealOrReveal, for building dashboa
 
 ## Implementation Notes
 
-- All events are sent to both Firebase Analytics and Google Analytics
+- When the gtag and Firebase measurement IDs match, each event is sent through Firebase or gtag, not both. When they differ, both Firebase Analytics and Google Analytics receive the event.
 - Events use the `trackEvent()` function which handles both platforms
 - Default event parameters (`environment`, `is_test`, `traffic_type` when applicable, plus sanitized `page_title`, `page_location`, and `page_referrer`) are set via gtag and Firebase `setDefaultEventParameters` in `client/src/utils/analytics.js` (page context updated on each route change and before each event)
 - SPA `page_view` events are manual only (`send_page_view: false` on gtag and Firebase); see the `page_view` baseline note for PR #186 (December 6, 2026)
