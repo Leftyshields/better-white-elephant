@@ -10,9 +10,11 @@ import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { defineSecret } from 'firebase-functions/params';
 
 const CREATED = 'google.cloud.firestore.document.v1.created';
+const WRITTEN = 'google.cloud.firestore.document.v1.written';
 
 // Every Firestore trigger exported from index.js, with its exact path and event type.
 const EXPECTED_FIRESTORE_TRIGGERS = {
+  recordGameMetrics: { document: 'parties/{partyId}', eventType: WRITTEN },
   acceptInviteOnParticipantJoin: { document: 'parties/{partyId}/participants/{participantId}', eventType: CREATED },
   notifyGiftSubmitterOnShippingCreate: { document: 'parties/{partyId}/shipping/{userId}', eventType: CREATED },
 };
@@ -25,6 +27,13 @@ function assertFirestoreTrigger(fn, expected) {
 }
 
 const exported = await import('./index.js');
+
+test('recordGameMetrics fires on WRITTEN of parties/{partyId}', () => {
+  assertFirestoreTrigger(
+    exported.recordGameMetrics,
+    EXPECTED_FIRESTORE_TRIGGERS.recordGameMetrics,
+  );
+});
 
 test('notifyGiftSubmitterOnShippingCreate fires only on CREATE of parties/{partyId}/shipping/{userId}', () => {
   assertFirestoreTrigger(

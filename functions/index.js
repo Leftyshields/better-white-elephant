@@ -37,6 +37,12 @@ import {
   logNotifyGiftSubmitterFailure,
   notifyGiftSubmittersForPartyShipping,
 } from './notifyGiftSubmitterLogic.js';
+import {
+  getGameMetricsConfig,
+  snapshotGameMetricsBeforePartyDeletes,
+} from './gameMetrics.js';
+
+export { recordGameMetrics, gameMetricsSweep } from './gameMetrics.js';
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -429,10 +435,33 @@ export const dataRetentionCleanup = onSchedule(
 
       // 4. Delete ENDED parties 30 days after game ends (participants + pendingInvites)
       const partyDeleteOperations = [];
+      const endedPartiesToDelete = [];
       for (const partyDoc of partiesForAddressCleanup) {
+        endedPartiesToDelete.push(partyDoc);
         await queuePartySubtreeDeletes(partyDoc.id, partyDoc.ref, partyDeleteOperations);
         stats.deletedParties++;
       }
+
+      const staleAbandonedParties = allNonEndedPartyDocs.filter((partyDoc) => {
+        const party = partyDoc.data();
+        return isAbandonedPartyPastRetention(party, thirtyDaysAgoTimestamp);
+      });
+
+      const abandonedPartiesToDelete = [...staleAbandonedParties];
+
+      const metricsConfig = getGameMetricsConfig();
+      const preDeleteSnapshot = await snapshotGameMetricsBeforePartyDeletes(
+        db,
+        [...endedPartiesToDelete, ...abandonedPartiesToDelete],
+        metricsConfig,
+      );
+      stats.metricsSnapshotFailures = preDeleteSnapshot.failures;
+      if (preDeleteSnapshot.failures > 0) {
+        console.error(
+          `gameMetrics retention snapshot failures: ${preDeleteSnapshot.failures}`,
+        );
+      }
+
       if (partyDeleteOperations.length > 0) {
         await commitOperationsInBatches(db, partyDeleteOperations);
         console.log(`✅ Deleted ${stats.deletedParties} ended parties past 30-day retention`);
@@ -440,11 +469,6 @@ export const dataRetentionCleanup = onSchedule(
 
       // 5. Delete abandoned non-ENDED parties after 30 days without activity
       // ACTIVE parties: server saveGameState bumps parties/{id}.updatedAt each persist — 30d inactivity = abandoned.
-      const staleAbandonedParties = allNonEndedPartyDocs.filter((partyDoc) => {
-        const party = partyDoc.data();
-        return isAbandonedPartyPastRetention(party, thirtyDaysAgoTimestamp);
-      });
-
       const abandonedDeleteOperations = [];
       for (const partyDoc of staleAbandonedParties) {
         await queuePartySubtreeDeletes(partyDoc.id, partyDoc.ref, abandonedDeleteOperations);
