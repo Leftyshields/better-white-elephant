@@ -73,14 +73,19 @@ function PageViewTracker() {
   const location = useLocation();
   useLayoutEffect(() => {
     let cancelled = false;
-    const frame = requestAnimationFrame(() => {
-      if (!cancelled) {
-        trackPageView(location.pathname);
-      }
+    let outerFrame = 0;
+    let innerFrame = 0;
+    outerFrame = requestAnimationFrame(() => {
+      innerFrame = requestAnimationFrame(() => {
+        if (!cancelled) {
+          trackPageView(location.pathname);
+        }
+      });
     });
     return () => {
       cancelled = true;
-      cancelAnimationFrame(frame);
+      cancelAnimationFrame(outerFrame);
+      cancelAnimationFrame(innerFrame);
     };
   }, [location.pathname]);
   return null;
@@ -140,6 +145,13 @@ describe('party route page_view analytics', () => {
       expect(document.title).toContain(DISTINCTIVE_PARTY_TITLE);
     });
 
+    await waitFor(async () => {
+      await new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      });
+      expect(pageViewLogCalls().length).toBe(1);
+    });
+
     const logPageViews = pageViewLogCalls();
     expect(logPageViews.length).toBe(1);
     for (const [, , params] of logPageViews) {
@@ -160,7 +172,10 @@ describe('party route page_view analytics', () => {
       </HelmetProvider>,
     );
 
-    await waitFor(() => {
+    await waitFor(async () => {
+      await new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      });
       const logPageViews = pageViewLogCalls();
       expect(logPageViews.length).toBe(1);
       expect(logPageViews[0][2].page_title).toBe('Rules | StealOrReveal');

@@ -56,7 +56,15 @@ if (GA_MEASUREMENT_ID && typeof window !== 'undefined') {
   gtag('config', GA_MEASUREMENT_ID, { send_page_view: false });
 }
 
+const PENDING_PAGE_VIEWS_MAX = 10;
 const PARTY_ANALYTICS_PAGE_TITLE = 'Party | StealOrReveal';
+
+function currentPathname() {
+  if (typeof window === 'undefined') {
+    return '/';
+  }
+  return window.location.pathname || '/';
+}
 
 function isPartyAnalyticsPath(pathname) {
   return pathname === '/party' || pathname.startsWith('/party/');
@@ -135,7 +143,7 @@ function resolvePageReferrer() {
   return sanitizeDocumentReferrer(document.referrer);
 }
 
-function buildPageViewParams(pathname) {
+function buildSanitizedPageContext(pathname) {
   const page_location = analyticsPageLocation(pathname);
   const page_referrer = resolvePageReferrer();
   const params = {
@@ -148,6 +156,49 @@ function buildPageViewParams(pathname) {
   return params;
 }
 
+/** @type {Record<string, string> | null} */
+let activeSanitizedPageContext = null;
+
+function pageContextGtagFields(page) {
+  const fields = {
+    page_title: page.page_title,
+    page_location: page.page_location,
+  };
+  if (page.page_referrer) {
+    fields.page_referrer = page.page_referrer;
+  }
+  return fields;
+}
+
+function applyGtagPageContext(page) {
+  if (typeof window === 'undefined' || !window.gtag) {
+    return;
+  }
+  const fields = pageContextGtagFields(page);
+  try {
+    window.gtag('set', fields);
+    if (GA_MEASUREMENT_ID) {
+      window.gtag('config', GA_MEASUREMENT_ID, { send_page_view: false, ...fields });
+    }
+  } catch (error) {
+    console.error('Google Analytics page context error:', error);
+  }
+}
+
+function getExplicitPageFieldsForEvent() {
+  const page = activeSanitizedPageContext || buildSanitizedPageContext(currentPathname());
+  return pageContextGtagFields(page);
+}
+
+/**
+ * Push sanitized page_title, page_location, and page_referrer into gtag and Firebase defaults.
+ */
+export function syncAnalyticsPageContext(pathname) {
+  activeSanitizedPageContext = buildSanitizedPageContext(pathname);
+  applyGtagPageContext(activeSanitizedPageContext);
+  applyFirebaseDefaultEventParameters();
+}
+
 function commitSanitizedPageLocation(pageLocation) {
   lastSanitizedPageLocation = pageLocation;
 }
@@ -155,13 +206,40 @@ function commitSanitizedPageLocation(pageLocation) {
 /** @type {Array<Record<string, unknown>>} */
 const pendingPageViews = [];
 
+let firebaseAnalyticsSupportResolved = false;
+let firebaseAnalyticsSupported = false;
+
+/**
+ * Called when Firebase isSupported() finishes (including unsupported environments).
+ */
+export function notifyFirebaseAnalyticsSupport(supported) {
+  firebaseAnalyticsSupportResolved = true;
+  firebaseAnalyticsSupported = supported;
+  if (!supported) {
+    pendingPageViews.length = 0;
+  }
+}
+
+function enqueuePendingPageView(params) {
+  pendingPageViews.push(params);
+  while (pendingPageViews.length > PENDING_PAGE_VIEWS_MAX) {
+    pendingPageViews.shift();
+  }
+}
+
 /** Reset SPA page_view referrer chain (unit tests). */
 export function resetAnalyticsPageViewState() {
   lastSanitizedPageLocation = null;
   pendingPageViews.length = 0;
+  activeSanitizedPageContext = null;
+  firebaseAnalyticsSupportResolved = false;
+  firebaseAnalyticsSupported = false;
 }
 
 function shouldQueuePageView() {
+  if (firebaseAnalyticsSupportResolved && !firebaseAnalyticsSupported) {
+    return false;
+  }
   if (analytics) {
     return false;
   }
@@ -228,34 +306,27 @@ let partyAnalyticsHints = {};
 export function setPartyAnalyticsHints(hints) {
   try {
     partyAnalyticsHints = { ...partyAnalyticsHints, ...hints };
-    defaultParametersApplied = false;
-    ensureDefaultEventParameters();
+    applyFirebaseDefaultEventParameters();
   } catch (error) {
     console.error('Analytics setPartyAnalyticsHints error:', error);
   }
 }
 
-function applyDefaultEventParameters() {
-  if (typeof window === 'undefined' || !analytics) return;
+function buildFirebaseDefaultParameters() {
   captureInternalTrafficFlag();
-  const defaults = buildDefaultEventParameters(partyAnalyticsHints);
-  try {
-    setDefaultEventParameters(analytics, defaults);
-  } catch (error) {
-    console.error('Firebase Analytics default parameters error:', error);
-  }
+  const base = buildDefaultEventParameters(partyAnalyticsHints);
+  const page = activeSanitizedPageContext || buildSanitizedPageContext(currentPathname());
+  return { ...base, ...pageContextGtagFields(page) };
 }
 
-let defaultParametersApplied = false;
-
-function ensureDefaultEventParameters() {
+function applyFirebaseDefaultEventParameters() {
+  if (typeof window === 'undefined' || !analytics) {
+    return;
+  }
   try {
-    if (defaultParametersApplied) return;
-    defaultParametersApplied = true;
-    captureInternalTrafficFlag();
-    applyDefaultEventParameters();
+    setDefaultEventParameters(analytics, buildFirebaseDefaultParameters());
   } catch (error) {
-    console.error('Analytics ensureDefaultEventParameters error:', error);
+    console.error('Firebase Analytics default parameters error:', error);
   }
 }
 
@@ -338,11 +409,17 @@ function eventParamsNeedGameContext(eventName, eventParams) {
  */
 export const trackEvent = (eventName, eventParams = {}) => {
   try {
-    ensureDefaultEventParameters();
+    if (!activeSanitizedPageContext) {
+      syncAnalyticsPageContext(currentPathname());
+    }
+    applyFirebaseDefaultEventParameters();
     const rawParams = eventParamsNeedGameContext(eventName, eventParams)
       ? mergeGameEventParams(eventParams)
       : eventParams;
-    const params = allowlistEventParams(rawParams);
+    const params = allowlistEventParams({
+      ...rawParams,
+      ...getExplicitPageFieldsForEvent(),
+    });
 
     dispatchAnalyticsEvent(eventName, params);
   } catch (error) {
@@ -379,10 +456,10 @@ export function setOrganizerUserProperty() {
  */
 export const trackPageView = (pathname) => {
   try {
-    ensureDefaultEventParameters();
-    const params = allowlistEventParams(buildPageViewParams(pathname));
+    syncAnalyticsPageContext(pathname);
+    const params = allowlistEventParams(buildSanitizedPageContext(pathname));
     if (shouldQueuePageView()) {
-      pendingPageViews.push(params);
+      enqueuePendingPageView(params);
       return;
     }
     dispatchAnalyticsEvent('page_view', params);
@@ -391,6 +468,14 @@ export const trackPageView = (pathname) => {
     console.error('Analytics trackPageView error:', error);
   }
 };
+
+if (typeof window !== 'undefined') {
+  try {
+    syncAnalyticsPageContext(currentPathname());
+  } catch (error) {
+    console.error('Analytics initial page context error:', error);
+  }
+}
 
 /**
  * Track user sign up

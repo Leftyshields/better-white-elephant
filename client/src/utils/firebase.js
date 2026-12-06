@@ -27,21 +27,41 @@ export const db = getFirestore(app);
 // Initialize Analytics (only in browser environment)
 let analytics = null;
 if (typeof window !== 'undefined') {
-  isSupported().then((supported) => {
-    if (supported) {
-      analytics = initializeAnalytics(app, {
-        config: {
-          send_page_view: false,
-        },
-      });
-      void import('./analytics.js').then((mod) => {
-        mod.flushPendingPageViews();
-      });
-    }
-  });
+  isSupported()
+    .then((supported) =>
+      import('./analytics.js')
+        .then((mod) => {
+          mod.notifyFirebaseAnalyticsSupport(supported);
+          if (!supported) {
+            return undefined;
+          }
+          try {
+            analytics = initializeAnalytics(app, {
+              config: {
+                send_page_view: false,
+              },
+            });
+          } catch (error) {
+            console.error('Firebase Analytics initializeAnalytics error:', error);
+            mod.notifyFirebaseAnalyticsSupport(false);
+            return undefined;
+          }
+          mod.syncAnalyticsPageContext(window.location.pathname || '/');
+          return mod.flushPendingPageViews();
+        })
+        .catch((error) => {
+          console.error('Firebase Analytics analytics module error:', error);
+        }),
+    )
+    .catch((error) => {
+      console.error('Firebase Analytics isSupported error:', error);
+      void import('./analytics.js')
+        .then((mod) => mod.notifyFirebaseAnalyticsSupport(false))
+        .catch((importError) => {
+          console.error('Firebase Analytics analytics module import error:', importError);
+        });
+    });
 }
 
 export { analytics };
 export default app;
-
-

@@ -24,14 +24,19 @@ function PageViewTracker() {
 
   useLayoutEffect(() => {
     let cancelled = false;
-    const frame = requestAnimationFrame(() => {
-      if (!cancelled) {
-        trackPageView(location.pathname);
-      }
+    let outerFrame = 0;
+    let innerFrame = 0;
+    outerFrame = requestAnimationFrame(() => {
+      innerFrame = requestAnimationFrame(() => {
+        if (!cancelled) {
+          trackPageView(location.pathname);
+        }
+      });
     });
     return () => {
       cancelled = true;
-      cancelAnimationFrame(frame);
+      cancelAnimationFrame(outerFrame);
+      cancelAnimationFrame(innerFrame);
     };
   }, [location.pathname]);
 

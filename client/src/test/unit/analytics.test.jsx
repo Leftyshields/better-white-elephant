@@ -28,7 +28,11 @@ import {
   trackEvent,
   trackGameComplete,
   trackPageView,
+  trackParticipantJoin,
   resetAnalyticsPageViewState,
+  syncAnalyticsPageContext,
+  notifyFirebaseAnalyticsSupport,
+  flushPendingPageViews,
 } from '../../utils/analytics.js';
 import {
   buildDefaultEventParameters,
@@ -40,7 +44,7 @@ import {
   resolveEnvironment,
 } from '../../utils/analyticsContext.js';
 
-const { logEvent, setUserProperties } = firebaseAnalyticsMocks;
+const { logEvent, setUserProperties, setDefaultEventParameters } = firebaseAnalyticsMocks;
 
 describe('analyticsContext', () => {
   beforeEach(() => {
@@ -201,12 +205,18 @@ describe('trackPageView', () => {
     firebaseState.analytics = {};
     resetAnalyticsPageViewState();
     logEvent.mockClear();
+    setDefaultEventParameters.mockClear();
     gtagMock.mockClear();
     documentReferrer = '';
     vi.spyOn(document, 'referrer', 'get').mockImplementation(() => documentReferrer);
     document.title = "You're invited to Leaked Name | StealOrReveal";
     vi.stubGlobal('window', {
-      location: { hostname: 'stealorreveal.com', origin: 'https://stealorreveal.com', search: '' },
+      location: {
+        hostname: 'stealorreveal.com',
+        origin: 'https://stealorreveal.com',
+        pathname: '/',
+        search: '',
+      },
       gtag: gtagMock,
       localStorage: {
         store: {},
@@ -356,14 +366,15 @@ describe('trackPageView', () => {
     window.gtag = gtagFn;
     trackPageViewFresh('/rules');
     expect(logEvent).not.toHaveBeenCalled();
-    expect(gtagFn).toHaveBeenCalledTimes(1);
-    expect(gtagFn).toHaveBeenCalledWith(
+    const pageViewEvents = gtagFn.mock.calls.filter((call) => call[0] === 'event' && call[1] === 'page_view');
+    expect(pageViewEvents.length).toBe(1);
+    expect(pageViewEvents[0]).toEqual([
       'event',
       'page_view',
       expect.objectContaining({
         page_location: 'https://stealorreveal.com/rules',
       }),
-    );
+    ]);
     vi.unstubAllEnvs();
     vi.resetModules();
   });
@@ -430,6 +441,180 @@ describe('trackPageView', () => {
         page_location: 'https://stealorreveal.com/party/secret-id',
       }),
     );
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+});
+
+describe('global sanitized page context', () => {
+  const gtagMock = vi.fn();
+  let documentReferrer = '';
+
+  beforeEach(() => {
+    firebaseState.analytics = {};
+    resetAnalyticsPageViewState();
+    logEvent.mockClear();
+    setDefaultEventParameters.mockClear();
+    gtagMock.mockClear();
+    documentReferrer = '';
+    vi.spyOn(document, 'referrer', 'get').mockImplementation(() => documentReferrer);
+    document.title = "You're invited to SecretPartyNameXYZ | StealOrReveal";
+    vi.stubGlobal('window', {
+      location: {
+        hostname: 'stealorreveal.com',
+        origin: 'https://stealorreveal.com',
+        pathname: '/party/party-1',
+        search: '?t=secret#ignored',
+      },
+      gtag: gtagMock,
+      localStorage: {
+        store: {},
+        getItem(key) {
+          return this.store[key] ?? null;
+        },
+        setItem(key, value) {
+          this.store[key] = value;
+        },
+      },
+    });
+    syncAnalyticsPageContext('/party/party-1');
+    logEvent.mockClear();
+    setDefaultEventParameters.mockClear();
+    gtagMock.mockClear();
+  });
+
+  it('sanitizes page fields on custom events after Helmet sets a party title', () => {
+    documentReferrer = 'https://stealorreveal.com/party/abc?t=secret#t=tok';
+    syncAnalyticsPageContext('/party/party-1');
+    logEvent.mockClear();
+    trackParticipantJoin('party-1', 'share_link');
+    const params = logEvent.mock.calls.find((call) => call[1] === 'participant_join')?.[2];
+    expect(params.page_title).toBe('Party | StealOrReveal');
+    expect(params.page_title).not.toContain('SecretPartyNameXYZ');
+    expect(params.page_location).toBe('https://stealorreveal.com/party/party-1');
+    expect(params.page_location).not.toContain('t=');
+    expect(params.page_location).not.toContain('#');
+    expect(params.page_referrer).toBe('https://stealorreveal.com/party/abc');
+  });
+
+  it('refreshes gtag set and Firebase defaults on route change', () => {
+    syncAnalyticsPageContext('/rules');
+    expect(gtagMock).toHaveBeenCalledWith(
+      'set',
+      expect.objectContaining({
+        page_location: 'https://stealorreveal.com/rules',
+      }),
+    );
+    expect(setDefaultEventParameters).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({
+        page_location: 'https://stealorreveal.com/rules',
+      }),
+    );
+
+    gtagMock.mockClear();
+    setDefaultEventParameters.mockClear();
+    syncAnalyticsPageContext('/party/refresh-id');
+    expect(gtagMock).toHaveBeenCalledWith(
+      'set',
+      expect.objectContaining({
+        page_title: 'Party | StealOrReveal',
+        page_location: 'https://stealorreveal.com/party/refresh-id',
+      }),
+    );
+    expect(setDefaultEventParameters).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({
+        page_title: 'Party | StealOrReveal',
+      }),
+    );
+  });
+
+  it('sets clean defaults on module init for a party URL with invite hash and query', async () => {
+    vi.stubEnv('VITE_GA_MEASUREMENT_ID', '');
+    vi.resetModules();
+    const gtagFn = vi.fn();
+    vi.stubGlobal('window', {
+      location: {
+        hostname: 'stealorreveal.com',
+        origin: 'https://stealorreveal.com',
+        pathname: '/party/landing-id',
+        search: '?t=secret',
+        hash: '#t=tok',
+      },
+      gtag: gtagFn,
+      localStorage: {
+        store: {},
+        getItem(key) {
+          return this.store[key] ?? null;
+        },
+        setItem(key, value) {
+          this.store[key] = value;
+        },
+      },
+    });
+    document.title = "You're invited to LeakMe | StealOrReveal";
+    await import('../../utils/analytics.js');
+    expect(gtagFn).toHaveBeenCalledWith(
+      'set',
+      expect.objectContaining({
+        page_title: 'Party | StealOrReveal',
+        page_location: 'https://stealorreveal.com/party/landing-id',
+      }),
+    );
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('stops queueing pending page views when Firebase analytics is unsupported', async () => {
+    vi.stubEnv('VITE_FIREBASE_MEASUREMENT_ID', 'G-FBONLY');
+    vi.stubEnv('VITE_GA_MEASUREMENT_ID', '');
+    vi.resetModules();
+    firebaseState.analytics = null;
+    const mod = await import('../../utils/analytics.js');
+    mod.trackPageView('/party/q');
+    expect(logEvent).not.toHaveBeenCalled();
+    mod.notifyFirebaseAnalyticsSupport(false);
+    mod.trackPageView('/party/q2');
+    expect(logEvent).not.toHaveBeenCalled();
+    firebaseState.analytics = {};
+    mod.flushPendingPageViews();
+    expect(logEvent).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('drops oldest pending page views beyond the cap', async () => {
+    vi.stubEnv('VITE_FIREBASE_MEASUREMENT_ID', 'G-FBONLY');
+    vi.stubEnv('VITE_GA_MEASUREMENT_ID', '');
+    vi.resetModules();
+    firebaseState.analytics = null;
+    vi.stubGlobal('window', {
+      location: {
+        hostname: 'stealorreveal.com',
+        origin: 'https://stealorreveal.com',
+        pathname: '/',
+        search: '',
+      },
+      localStorage: {
+        store: {},
+        getItem(key) {
+          return this.store[key] ?? null;
+        },
+        setItem(key, value) {
+          this.store[key] = value;
+        },
+      },
+    });
+    const mod = await import('../../utils/analytics.js');
+    for (let i = 0; i < 12; i += 1) {
+      mod.trackPageView(`/queued/${i}`);
+    }
+    firebaseState.analytics = {};
+    mod.flushPendingPageViews();
+    expect(logEvent).toHaveBeenCalledTimes(10);
+    expect(logEvent.mock.calls[0][2].page_location).toBe('https://stealorreveal.com/queued/2');
+    expect(logEvent.mock.calls[9][2].page_location).toBe('https://stealorreveal.com/queued/11');
     vi.unstubAllEnvs();
     vi.resetModules();
   });
