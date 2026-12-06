@@ -196,4 +196,4 @@ export const VIRTUAL_WE_HOST_STEPS = [
 export const LEGAL_LAST_UPDATED = 'November 11, 2026';
 
 /** Privacy Policy only — bump when Privacy changes without a Terms update. */
-export const PRIVACY_LAST_UPDATED = 'November 12, 2026';
+export const PRIVACY_LAST_UPDATED = 'December 6, 2026';

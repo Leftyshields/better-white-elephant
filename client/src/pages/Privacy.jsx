@@ -99,7 +99,12 @@ export function Privacy() {
             </p>
             <ul className="list-disc pl-6 space-y-2 text-slate-300">
               <li><strong>Account Information:</strong> Retained while your account is active and for 90 days after account deletion, unless you request immediate deletion</li>
-              <li><strong>Game and Party Data:</strong> Auto-deletes 30 days after the game ends.</li>
+              <li>
+                <strong>Game and Party Data:</strong> Auto-deletes 30 days after the game ends.
+                <p className="text-slate-300 leading-relaxed mt-3">
+                  After that, we keep one record for each game with only counts, times, and the outcome: how many spots it had and how many were active, whether it finished, was abandoned, was cancelled, or was a test game, and when it was created, started, and ended. It holds no names, emails, game titles, or gift details, it isn't linked to your account, and it isn't visible in the app. We use these records to understand how the Service is used and what it costs to run, and we haven't set an end date for keeping them yet.
+                </p>
+              </li>
               <li><strong>Fulfillment Information (Shipping Addresses):</strong> Auto-deletes 30 days after the game ends.</li>
               <li><strong>Gift Links:</strong> Auto-deletes 30 days after the game ends.</li>
               <li><strong>Support Communications:</strong> Retained for 1 year after the last communication</li>
