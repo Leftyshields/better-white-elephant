@@ -39,6 +39,21 @@ test('regression: dataRetentionCleanup does not delete Firestore analytics colle
   assert.doesNotMatch(dataRetentionIndexSource, /Analytics and Logs: 90 days/);
 });
 
+test('dataRetentionCleanup snapshots gameMetrics before party deletes commit', () => {
+  assert.match(dataRetentionIndexSource, /snapshotGameMetricsBeforePartyDeletes/);
+  const snapshotIdx = dataRetentionIndexSource.indexOf('snapshotGameMetricsBeforePartyDeletes');
+  const endedCommitIdx = dataRetentionIndexSource.indexOf(
+    "console.log(`✅ Deleted ${stats.deletedParties} ended parties past 30-day retention`);",
+  );
+  assert.ok(snapshotIdx > 0 && endedCommitIdx > snapshotIdx);
+  assert.match(dataRetentionIndexSource, /metricsSnapshotFailures/);
+});
+
+test('dataRetentionCleanup never deletes gameMetrics documents', () => {
+  assert.doesNotMatch(dataRetentionIndexSource, /collection\(['"]gameMetrics['"]\).*delete/);
+  assert.doesNotMatch(dataRetentionIndexSource, /gameMetrics.*queuePartySubtreeDeletes/);
+});
+
 test('regression: legacy .docs on plain array throws (unfixed address loop)', () => {
   const partiesForAddressCleanup = [
     { id: 'party-1', data: () => ({ status: 'ENDED', endedAt: FORTY_DAYS_AGO }) },
