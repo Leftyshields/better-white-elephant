@@ -28,6 +28,7 @@ import {
   trackEvent,
   trackGameComplete,
   trackPageView,
+  resetAnalyticsPageViewState,
 } from '../../utils/analytics.js';
 import {
   buildDefaultEventParameters,
@@ -194,11 +195,15 @@ describe('trackCreateParty and organizer property', () => {
 
 describe('trackPageView', () => {
   const gtagMock = vi.fn();
+  let documentReferrer = '';
 
   beforeEach(() => {
     firebaseState.analytics = {};
+    resetAnalyticsPageViewState();
     logEvent.mockClear();
     gtagMock.mockClear();
+    documentReferrer = '';
+    vi.spyOn(document, 'referrer', 'get').mockImplementation(() => documentReferrer);
     document.title = "You're invited to Leaked Name | StealOrReveal";
     vi.stubGlobal('window', {
       location: { hostname: 'stealorreveal.com', origin: 'https://stealorreveal.com', search: '' },
@@ -253,6 +258,36 @@ describe('trackPageView', () => {
     );
     expect(params.page_location).not.toContain('t=secret');
     expect(params.page_location).not.toContain('#');
+  });
+
+  it('strips query from external document.referrer on the first page_view', () => {
+    documentReferrer = 'https://www.bing.com/search?q=x';
+    trackPageView('/rules');
+    expect(logEvent.mock.calls[0][2].page_referrer).toBe('https://www.bing.com/search');
+  });
+
+  it('sanitizes a same-origin party document.referrer and drops invite params', () => {
+    documentReferrer = 'https://stealorreveal.com/party/abc?t=secret#t=tok';
+    trackPageView('/rules');
+    expect(logEvent.mock.calls[0][2].page_referrer).toBe('https://stealorreveal.com/party/abc');
+  });
+
+  it('uses the previous sanitized page_location as page_referrer on SPA navigation', () => {
+    window.location.search = '?utm_source=email';
+    trackPageView('/party/p1');
+    window.location.search = '';
+    trackPageView('/rules');
+    expect(logEvent.mock.calls[1][2].page_referrer).toBe(
+      'https://stealorreveal.com/party/p1?utm_source=email',
+    );
+  });
+
+  it('keeps msclkid on page_location', () => {
+    window.location.search = '?msclkid=ms123&t=secret';
+    trackPageView('/rules');
+    expect(logEvent.mock.calls[0][2].page_location).toBe(
+      'https://stealorreveal.com/rules?msclkid=ms123',
+    );
   });
 
   it('keeps utm and gclid params on non-party paths', () => {

@@ -32,6 +32,11 @@ const ANALYTICS_PAGE_LOCATION_QUERY_KEYS = new Set([
   'utm_content',
   'utm_id',
   'gclid',
+  'msclkid',
+  'gbraid',
+  'wbraid',
+  'dclid',
+  'srsltid',
 ]);
 
 if (GA_MEASUREMENT_ID && typeof window !== 'undefined') {
@@ -75,16 +80,14 @@ function analyticsMeasurementIdsMatch() {
   );
 }
 
-function analyticsPageLocation(pathname) {
-  if (typeof window === 'undefined') {
-    return pathname;
-  }
-  const origin = window.location?.origin || '';
+function sanitizeAnalyticsLocation(origin, pathname, searchString) {
   const path = `${origin}${pathname}`;
-  if (!window.location?.search) {
+  if (!searchString) {
     return path;
   }
-  const incoming = new URLSearchParams(window.location.search);
+  const incoming = new URLSearchParams(
+    searchString.startsWith('?') ? searchString : `?${searchString}`,
+  );
   const allowed = new URLSearchParams();
   for (const key of ANALYTICS_PAGE_LOCATION_QUERY_KEYS) {
     const value = incoming.get(key);
@@ -96,8 +99,67 @@ function analyticsPageLocation(pathname) {
   return qs ? `${path}?${qs}` : path;
 }
 
+function analyticsPageLocation(pathname) {
+  if (typeof window === 'undefined') {
+    return pathname;
+  }
+  const origin = window.location?.origin || '';
+  return sanitizeAnalyticsLocation(origin, pathname, window.location?.search || '');
+}
+
+/** @type {string | null} */
+let lastSanitizedPageLocation = null;
+
+function sanitizeDocumentReferrer(referrer) {
+  if (!referrer) {
+    return null;
+  }
+  try {
+    const refUrl = new URL(referrer);
+    if (typeof window !== 'undefined' && refUrl.origin === window.location?.origin) {
+      return sanitizeAnalyticsLocation(refUrl.origin, refUrl.pathname, refUrl.search);
+    }
+    return `${refUrl.origin}${refUrl.pathname}`;
+  } catch {
+    return null;
+  }
+}
+
+function resolvePageReferrer() {
+  if (lastSanitizedPageLocation) {
+    return lastSanitizedPageLocation;
+  }
+  if (typeof document === 'undefined') {
+    return null;
+  }
+  return sanitizeDocumentReferrer(document.referrer);
+}
+
+function buildPageViewParams(pathname) {
+  const page_location = analyticsPageLocation(pathname);
+  const page_referrer = resolvePageReferrer();
+  const params = {
+    page_title: analyticsPageTitle(pathname),
+    page_location,
+  };
+  if (page_referrer) {
+    params.page_referrer = page_referrer;
+  }
+  return params;
+}
+
+function commitSanitizedPageLocation(pageLocation) {
+  lastSanitizedPageLocation = pageLocation;
+}
+
 /** @type {Array<Record<string, unknown>>} */
 const pendingPageViews = [];
+
+/** Reset SPA page_view referrer chain (unit tests). */
+export function resetAnalyticsPageViewState() {
+  lastSanitizedPageLocation = null;
+  pendingPageViews.length = 0;
+}
 
 function shouldQueuePageView() {
   if (analytics) {
@@ -152,6 +214,7 @@ export function flushPendingPageViews() {
   while (pendingPageViews.length > 0) {
     const params = pendingPageViews.shift();
     dispatchAnalyticsEvent('page_view', params);
+    commitSanitizedPageLocation(params.page_location);
   }
 }
 
@@ -218,6 +281,7 @@ const ALLOWED_EVENT_PARAM_KEYS = new Set([
   'milestone',
   'page',
   'page_location',
+  'page_referrer',
   'page_title',
   'participant_count',
   'party_id',
@@ -316,15 +380,13 @@ export function setOrganizerUserProperty() {
 export const trackPageView = (pathname) => {
   try {
     ensureDefaultEventParameters();
-    const params = allowlistEventParams({
-      page_title: analyticsPageTitle(pathname),
-      page_location: analyticsPageLocation(pathname),
-    });
+    const params = allowlistEventParams(buildPageViewParams(pathname));
     if (shouldQueuePageView()) {
       pendingPageViews.push(params);
       return;
     }
     dispatchAnalyticsEvent('page_view', params);
+    commitSanitizedPageLocation(params.page_location);
   } catch (error) {
     console.error('Analytics trackPageView error:', error);
   }
