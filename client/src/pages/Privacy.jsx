@@ -102,7 +102,7 @@ export function Privacy() {
               <li>
                 <strong>Game and Party Data:</strong> Auto-deletes 30 days after the game ends.
                 <p className="text-slate-300 leading-relaxed mt-3">
-                  After that, we keep one anonymous record for each game with only counts, times, and statuses: how many spots it had and how many were active, whether it finished, was abandoned or cancelled, or was a test game, and when it was created, started, and ended. It holds no game title, names, emails, account IDs, or gift details, and it isn't visible in the app. We use these records to understand how the Service is used and what it costs to run, and we haven't set an end date for keeping them yet.
+                  After that, we keep one record for each game with only counts, times, and the outcome: how many spots it had and how many were active, whether it finished, was abandoned, was cancelled, or was a test game, and when it was created, started, and ended. It holds no names, emails, game titles, or gift details, it isn't linked to your account, and it isn't visible in the app. We use these records to understand how the Service is used and what it costs to run, and we haven't set an end date for keeping them yet.
                 </p>
               </li>
               <li><strong>Fulfillment Information (Shipping Addresses):</strong> Auto-deletes 30 days after the game ends.</li>
