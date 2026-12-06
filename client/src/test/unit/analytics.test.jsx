@@ -12,8 +12,12 @@ vi.mock('firebase/analytics', () => ({
   setUserProperties: firebaseAnalyticsMocks.setUserProperties,
 }));
 
+const firebaseState = vi.hoisted(() => ({ analytics: {} }));
+
 vi.mock('../../utils/firebase.js', () => ({
-  analytics: {},
+  get analytics() {
+    return firebaseState.analytics;
+  },
 }));
 
 import {
@@ -192,6 +196,7 @@ describe('trackPageView', () => {
   const gtagMock = vi.fn();
 
   beforeEach(() => {
+    firebaseState.analytics = {};
     logEvent.mockClear();
     gtagMock.mockClear();
     document.title = "You're invited to Leaked Name | StealOrReveal";
@@ -236,6 +241,128 @@ describe('trackPageView', () => {
         page_location: 'https://stealorreveal.com/rules',
       }),
     );
+  });
+
+  it('keeps allowlisted campaign query params on party paths and drops invite tokens and hash', () => {
+    window.location.search = '?utm_source=newsletter&t=secret-invite-token';
+    window.location.hash = '#t=tok';
+    trackPageView('/party/abc123');
+    const params = logEvent.mock.calls[0][2];
+    expect(params.page_location).toBe(
+      'https://stealorreveal.com/party/abc123?utm_source=newsletter',
+    );
+    expect(params.page_location).not.toContain('t=secret');
+    expect(params.page_location).not.toContain('#');
+  });
+
+  it('keeps utm and gclid params on non-party paths', () => {
+    window.location.search =
+      '?utm_source=google&utm_medium=cpc&utm_campaign=holiday&gclid=clickid&foo=bar';
+    document.title = 'Rules | StealOrReveal';
+    trackPageView('/rules');
+    const params = logEvent.mock.calls[0][2];
+    expect(params.page_location).toBe(
+      'https://stealorreveal.com/rules?utm_source=google&utm_medium=cpc&utm_campaign=holiday&gclid=clickid',
+    );
+    expect(params.page_location).not.toContain('foo=bar');
+  });
+
+  it('sends page_view only through Firebase when analytics is ready and measurement ids match', async () => {
+    vi.stubEnv('VITE_GA_MEASUREMENT_ID', 'G-SAME');
+    vi.stubEnv('VITE_FIREBASE_MEASUREMENT_ID', 'G-SAME');
+    vi.resetModules();
+    const gtagFn = vi.fn();
+    firebaseState.analytics = {};
+    document.head.appendChild = vi.fn();
+    vi.stubGlobal('window', {
+      location: { hostname: 'stealorreveal.com', origin: 'https://stealorreveal.com', search: '' },
+      gtag: gtagFn,
+      dataLayer: [],
+      localStorage: {
+        store: {},
+        getItem(key) {
+          return this.store[key] ?? null;
+        },
+        setItem(key, value) {
+          this.store[key] = value;
+        },
+      },
+    });
+    const { trackPageView: trackPageViewFresh } = await import('../../utils/analytics.js');
+    trackPageViewFresh('/rules');
+    expect(logEvent).toHaveBeenCalledTimes(1);
+    expect(gtagFn).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('sends the first page_view through gtag when Firebase is not ready and measurement ids match', async () => {
+    vi.stubEnv('VITE_GA_MEASUREMENT_ID', 'G-SAME');
+    vi.stubEnv('VITE_FIREBASE_MEASUREMENT_ID', 'G-SAME');
+    vi.resetModules();
+    const gtagFn = vi.fn();
+    firebaseState.analytics = null;
+    document.head.appendChild = vi.fn();
+    vi.stubGlobal('window', {
+      location: { hostname: 'stealorreveal.com', origin: 'https://stealorreveal.com', search: '' },
+      gtag: gtagFn,
+      dataLayer: [],
+      localStorage: {
+        store: {},
+        getItem(key) {
+          return this.store[key] ?? null;
+        },
+        setItem(key, value) {
+          this.store[key] = value;
+        },
+      },
+    });
+    const { trackPageView: trackPageViewFresh } = await import('../../utils/analytics.js');
+    window.gtag = gtagFn;
+    trackPageViewFresh('/rules');
+    expect(logEvent).not.toHaveBeenCalled();
+    expect(gtagFn).toHaveBeenCalledTimes(1);
+    expect(gtagFn).toHaveBeenCalledWith(
+      'event',
+      'page_view',
+      expect.objectContaining({
+        page_location: 'https://stealorreveal.com/rules',
+      }),
+    );
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('flushes a queued landing page_view once Firebase analytics becomes available', async () => {
+    vi.stubEnv('VITE_FIREBASE_MEASUREMENT_ID', 'G-FBONLY');
+    vi.stubEnv('VITE_GA_MEASUREMENT_ID', '');
+    vi.resetModules();
+    firebaseState.analytics = null;
+    document.head.appendChild = vi.fn();
+    vi.stubGlobal('window', {
+      location: { hostname: 'stealorreveal.com', origin: 'https://stealorreveal.com', search: '' },
+      localStorage: {
+        store: {},
+        getItem(key) {
+          return this.store[key] ?? null;
+        },
+        setItem(key, value) {
+          this.store[key] = value;
+        },
+      },
+    });
+    const { trackPageView: trackPageViewFresh, flushPendingPageViews: flushFresh } = await import(
+      '../../utils/analytics.js'
+    );
+    trackPageViewFresh('/party/p1');
+    expect(logEvent).not.toHaveBeenCalled();
+
+    firebaseState.analytics = {};
+    flushFresh();
+    expect(logEvent).toHaveBeenCalledTimes(1);
+    expect(logEvent.mock.calls[0][2].page_title).toBe('Party | StealOrReveal');
+    vi.unstubAllEnvs();
+    vi.resetModules();
   });
 
   it('forwards page_view to gtag with the same params when a measurement id is set', async () => {

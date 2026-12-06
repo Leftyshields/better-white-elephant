@@ -34,6 +34,9 @@ if (typeof window !== 'undefined') {
           send_page_view: false,
         },
       });
+      void import('./analytics.js').then((mod) => {
+        mod.flushPendingPageViews();
+      });
     }
   });
 }

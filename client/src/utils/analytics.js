@@ -21,6 +21,18 @@ import {
 
 // Initialize Google Analytics if ID is provided
 const GA_MEASUREMENT_ID = import.meta.env.VITE_GA_MEASUREMENT_ID;
+const FIREBASE_MEASUREMENT_ID = import.meta.env.VITE_FIREBASE_MEASUREMENT_ID;
+
+/** Campaign and click IDs kept on page_location for GA4 attribution (hash and other query params are dropped). */
+const ANALYTICS_PAGE_LOCATION_QUERY_KEYS = new Set([
+  'utm_source',
+  'utm_medium',
+  'utm_campaign',
+  'utm_term',
+  'utm_content',
+  'utm_id',
+  'gclid',
+]);
 
 if (GA_MEASUREMENT_ID && typeof window !== 'undefined') {
   // Load Google Analytics script
@@ -55,11 +67,92 @@ function analyticsPageTitle(pathname) {
   return 'StealOrReveal';
 }
 
+function analyticsMeasurementIdsMatch() {
+  return Boolean(
+    GA_MEASUREMENT_ID &&
+      FIREBASE_MEASUREMENT_ID &&
+      GA_MEASUREMENT_ID === FIREBASE_MEASUREMENT_ID,
+  );
+}
+
 function analyticsPageLocation(pathname) {
-  if (typeof window !== 'undefined' && window.location?.origin) {
-    return `${window.location.origin}${pathname}`;
+  if (typeof window === 'undefined') {
+    return pathname;
   }
-  return pathname;
+  const origin = window.location?.origin || '';
+  const path = `${origin}${pathname}`;
+  if (!window.location?.search) {
+    return path;
+  }
+  const incoming = new URLSearchParams(window.location.search);
+  const allowed = new URLSearchParams();
+  for (const key of ANALYTICS_PAGE_LOCATION_QUERY_KEYS) {
+    const value = incoming.get(key);
+    if (value !== null) {
+      allowed.set(key, value);
+    }
+  }
+  const qs = allowed.toString();
+  return qs ? `${path}?${qs}` : path;
+}
+
+/** @type {Array<Record<string, unknown>>} */
+const pendingPageViews = [];
+
+function shouldQueuePageView() {
+  if (analytics) {
+    return false;
+  }
+  if (GA_MEASUREMENT_ID && typeof window !== 'undefined' && window.gtag) {
+    return false;
+  }
+  return Boolean(FIREBASE_MEASUREMENT_ID);
+}
+
+function shouldSendEventViaGtag(sentFirebase) {
+  if (typeof window === 'undefined' || !window.gtag || !GA_MEASUREMENT_ID) {
+    return false;
+  }
+  if (analyticsMeasurementIdsMatch()) {
+    return !sentFirebase;
+  }
+  return true;
+}
+
+function dispatchAnalyticsEvent(eventName, params) {
+  let sentFirebase = false;
+  if (analytics) {
+    try {
+      logEvent(analytics, eventName, params);
+      sentFirebase = true;
+    } catch (error) {
+      console.error('Firebase Analytics error:', error);
+    }
+  }
+
+  if (shouldSendEventViaGtag(sentFirebase)) {
+    try {
+      window.gtag('event', eventName, params);
+    } catch (error) {
+      console.error('Google Analytics error:', error);
+    }
+  }
+}
+
+/**
+ * Send page views queued before Firebase Analytics finished initializing (Firebase-only config).
+ */
+export function flushPendingPageViews() {
+  if (pendingPageViews.length === 0) {
+    return;
+  }
+  if (!analytics && !(GA_MEASUREMENT_ID && typeof window !== 'undefined' && window.gtag)) {
+    return;
+  }
+  while (pendingPageViews.length > 0) {
+    const params = pendingPageViews.shift();
+    dispatchAnalyticsEvent('page_view', params);
+  }
 }
 
 /** @type {{ title?: string | null, participants?: unknown[] | null }} */
@@ -187,21 +280,7 @@ export const trackEvent = (eventName, eventParams = {}) => {
       : eventParams;
     const params = allowlistEventParams(rawParams);
 
-    if (analytics) {
-      try {
-        logEvent(analytics, eventName, params);
-      } catch (error) {
-        console.error('Firebase Analytics error:', error);
-      }
-    }
-
-    if (typeof window !== 'undefined' && window.gtag && GA_MEASUREMENT_ID) {
-      try {
-        window.gtag('event', eventName, params);
-      } catch (error) {
-        console.error('Google Analytics error:', error);
-      }
-    }
+    dispatchAnalyticsEvent(eventName, params);
   } catch (error) {
     console.error('Analytics trackEvent error:', error);
   }
@@ -235,10 +314,20 @@ export function setOrganizerUserProperty() {
  * @param {string} pathname - Route pathname without query or hash
  */
 export const trackPageView = (pathname) => {
-  trackEvent('page_view', {
-    page_title: analyticsPageTitle(pathname),
-    page_location: analyticsPageLocation(pathname),
-  });
+  try {
+    ensureDefaultEventParameters();
+    const params = allowlistEventParams({
+      page_title: analyticsPageTitle(pathname),
+      page_location: analyticsPageLocation(pathname),
+    });
+    if (shouldQueuePageView()) {
+      pendingPageViews.push(params);
+      return;
+    }
+    dispatchAnalyticsEvent('page_view', params);
+  } catch (error) {
+    console.error('Analytics trackPageView error:', error);
+  }
 };
 
 /**
