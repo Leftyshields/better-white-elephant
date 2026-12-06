@@ -1,4 +1,5 @@
 import { SITE_ORIGIN } from './marketingRoutes.js';
+import { FREE_OFFER } from '../utils/freeOffer.js';
 
 export function organizationJsonLd() {
   return {
@@ -57,5 +58,32 @@ export function howToJsonLd(howTo, pageUrl) {
       position: index + 1,
       text,
     })),
+  };
+}
+
+/**
+ * @param {{ name: string, description: string, url: string, offer?: typeof FREE_OFFER }} params
+ */
+export function webApplicationJsonLd({ name, description, url, offer = FREE_OFFER }) {
+  const offers = {
+    '@type': 'Offer',
+    price: offer.price,
+    priceCurrency: offer.priceCurrency,
+    description: offer.description,
+    availability: 'https://schema.org/InStock',
+  };
+  if (offer.priceValidUntil != null) {
+    offers.priceValidUntil = offer.priceValidUntil;
+  }
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name,
+    url,
+    description,
+    applicationCategory: 'GameApplication',
+    operatingSystem: 'Any',
+    browserRequirements: 'Requires JavaScript',
+    offers,
   };
 }

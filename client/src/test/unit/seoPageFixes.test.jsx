@@ -11,6 +11,7 @@ import { DirtySantaOnline } from '../../pages/DirtySantaOnline.jsx';
 import { HowToPlay } from '../../pages/HowToPlay.jsx';
 import { Rules } from '../../pages/Rules.jsx';
 import { VirtualWhiteElephant } from '../../pages/VirtualWhiteElephant.jsx';
+import { HOW_TO_COPY, RULES_TOPLINK } from '../../utils/landingMarketingCopy.js';
 import { PartyModalProvider } from '../../contexts/PartyModalContext.jsx';
 import { SoundProvider } from '../../contexts/SoundContext.jsx';
 import { RULES_FAQS } from '../../seo/rulesFaq.js';
@@ -56,6 +57,10 @@ const footerSource = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), '../../components/Footer.jsx'),
   'utf8',
 );
+const rulesContentSource = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), '../../components/RulesContent.jsx'),
+  'utf8',
+);
 
 function renderWithApp(ui, { route = '/' } = {}) {
   return render(
@@ -79,13 +84,13 @@ describe('SEO page copy (Copywriter draft Nov 30)', () => {
     expect(DIRTY_SANTA_SEO.description).toBe(
       "Play Dirty Santa online, or virtual Dirty Santa, in your browser. It's the same game as White Elephant or Yankee Swap. Free to host on any video call.",
     );
-    expect(VIRTUAL_WE_SEO.title).toBe('Host a Free Virtual White Elephant on Zoom');
+    expect(VIRTUAL_WE_SEO.title).toBe('Free Virtual White Elephant Game on Zoom');
     expect(VIRTUAL_WE_SEO.description).toBe(
-      'Host a free virtual White Elephant, or a Zoom White Elephant, live in your browser. Works on Zoom, Teams, or Meet. Guests join with a link or party code.',
+      'Host a virtual White Elephant on Zoom, Teams, or Meet, free and unlimited this holiday season. Guests join with a link or party code.',
     );
-    expect(RULES_SEO.howToPlayTitle).toBe('How to Play Virtual White Elephant');
+    expect(RULES_SEO.howToPlayTitle).toBe('How to Play StealOrReveal: Turns and Steals');
     expect(RULES_SEO.howToPlayDescription).toBe(
-      'How to host and play a virtual White Elephant or Dirty Santa on a video call. Guests join with a link or party code. Turns, steals, freezes, and shipping.',
+      'How to host and play a White Elephant or Dirty Santa game on a video call. Guests join with a link or party code. Turns, steals, freezes, and shipping.',
     );
     expect(RULES_SEO.rulesTitle).toBe('How to Play White Elephant: The Rules');
     expect(RULES_SEO.rulesDescription).toBe(
@@ -158,6 +163,18 @@ describe('header logo and noindex', () => {
   });
 });
 
+describe('how-to-play mobile hero layout', () => {
+  it('uses wrap-safe responsive classes on the how-to-play H1 row', () => {
+    const h1Idx = rulesContentSource.indexOf('{HOW_TO_COPY.h1}');
+    expect(h1Idx).toBeGreaterThan(-1);
+    const block = rulesContentSource.slice(h1Idx - 400, h1Idx + 80);
+    expect(block).toMatch(/flex-col sm:flex-row/);
+    expect(block).toMatch(/text-4xl sm:text-5xl/);
+    expect(block).toMatch(/min-w-0/);
+    expect(block).toMatch(/break-words/);
+  });
+});
+
 describe('how-to-play footer and /rules FAQ', () => {
   it('renders the site footer on /how-to-play', () => {
     expect(howToSource).toContain('<Footer />');
@@ -167,6 +184,11 @@ describe('how-to-play footer and /rules FAQ', () => {
       'href',
       '/dirty-santa-online',
     );
+  });
+
+  it('renders the site footer on /rules', () => {
+    renderWithApp(<Rules />, { route: '/rules' });
+    expect(document.querySelector('footer')).not.toBeNull();
   });
 
   it('shows the section 4 FAQ on /rules and matches FAQPage JSON-LD word for word', async () => {
@@ -224,30 +246,45 @@ describe('Copywriter dash cleanup (Nov 30)', () => {
     expect(jsonLdText()).not.toMatch(DASHES);
   });
 
-  it('uses the new virtual White Elephant intro and guests line', async () => {
+  it('uses the approved virtual White Elephant copy (Dec 6)', async () => {
     renderWithApp(<VirtualWhiteElephant />, { route: '/virtual-white-elephant' });
     const text = visibleText();
     expect(text).toContain(
+      "On your turn, you reveal a wrapped gift or steal one that's already open.",
+    );
+    expect(text).toContain(
       'Everyone stays on the Zoom, Teams, or Meet call they already planned. The game runs in the browser, keeps turn order honest, and handles steals without a spreadsheet.',
     );
-    expect(text).toContain('Guests join with a link or party code. No separate install.');
+    expect(text).toContain('free and unlimited this holiday season');
     expect(screen.getByRole('heading', { level: 1 }).textContent.trim()).toBe(
-      'Virtual White Elephant for remote teams',
+      'Free virtual White Elephant for remote teams',
     );
     expect(text).not.toMatch(DASHES);
     await waitFor(() => expect(jsonLdText()).not.toBe(''));
     expect(jsonLdText()).not.toMatch(DASHES);
   });
 
-  it('uses the new how-to-play intro and call step', async () => {
+  it('uses the approved how-to-play intro without virtual White Elephant in title path', async () => {
     renderWithApp(<HowToPlay />, { route: '/how-to-play' });
     const text = visibleText();
-    expect(text).toContain(
-      'Host a virtual White Elephant on the video call you already use. Guests join in the browser with a link or party code. StealOrReveal runs turns, steals, and freezes.',
+    expect(text).toContain(HOW_TO_COPY.intro);
+    expect(text).not.toContain('Host a virtual White Elephant on the video call');
+    expect(screen.getByRole('link', { name: HOW_TO_COPY.toplinkLink })).toHaveAttribute(
+      'href',
+      '/virtual-white-elephant',
     );
     expect(screen.getByText('Join Zoom, Teams, or Meet as usual, and open StealOrReveal beside the call.')).toBeInTheDocument();
     expect(text).not.toMatch(DASHES);
     await waitFor(() => expect(jsonLdText()).not.toBe(''));
     expect(jsonLdText()).not.toMatch(DASHES);
+  });
+
+  it('shows rules top link to /virtual-white-elephant', () => {
+    renderWithApp(<Rules />, { route: '/rules' });
+    expect(screen.getByRole('link', { name: RULES_TOPLINK.link })).toHaveAttribute(
+      'href',
+      '/virtual-white-elephant',
+    );
+    expect(visibleText()).not.toMatch(DASHES);
   });
 });

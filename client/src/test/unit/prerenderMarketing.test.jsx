@@ -6,7 +6,10 @@ import {
   assertAppShell,
   assertSingleTitleAndDescription,
   countHeadTags,
+  assertJsonLdTypes,
+  countMetaByAttr,
   dedupeHeadTags,
+  ldJsonScriptInnerText,
 } from '../../../../scripts/prerender-html.mjs';
 
 const firebaseJson = JSON.parse(
@@ -28,6 +31,27 @@ const SHELL = `<!doctype html>
     <div id="root"></div>
     <script type="module" src="/assets/index.js"></script>
   </body>
+</html>`;
+
+const PRERENDERED_OG_DUPES = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <link rel="canonical" href="https://stealorreveal.com/virtual-white-elephant">
+    <meta property="og:url" content="https://stealorreveal.com">
+    <meta property="og:image" content="https://stealorreveal.com/og-card.png">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="StealOrReveal">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="https://stealorreveal.com/og-card.png">
+    <meta property="og:url" content="https://stealorreveal.com/virtual-white-elephant" data-rh="true">
+    <meta property="og:image" content="https://stealorreveal.com/og-card.png" data-rh="true">
+    <meta property="og:type" content="website" data-rh="true">
+    <meta property="og:site_name" content="StealOrReveal" data-rh="true">
+    <meta name="twitter:card" content="summary_large_image" data-rh="true">
+    <meta name="twitter:image" content="https://stealorreveal.com/og-card.png" data-rh="true">
+  </head>
+  <body><div id="root"></div></body>
 </html>`;
 
 const PRERENDERED_DUPES = `<!doctype html>
@@ -90,6 +114,28 @@ describe('prerender marketing artifacts', () => {
     expect(out).not.toContain('Home description.');
     expect(out).toContain('property="og:title" content="White Elephant Rules"');
     expect(out).toContain('name="twitter:description" content="Rules description."');
+  });
+
+  it('dedupes og:url, og:image, og:type, og:site_name, twitter:card and twitter:image', () => {
+    const out = dedupeHeadTags(PRERENDERED_OG_DUPES);
+    expect(countMetaByAttr(out, 'property', 'og:url')).toBe(1);
+    expect(countMetaByAttr(out, 'property', 'og:image')).toBe(1);
+    expect(countMetaByAttr(out, 'property', 'og:type')).toBe(1);
+    expect(countMetaByAttr(out, 'property', 'og:site_name')).toBe(1);
+    expect(countMetaByAttr(out, 'name', 'twitter:card')).toBe(1);
+    expect(countMetaByAttr(out, 'name', 'twitter:image')).toBe(1);
+    expect(out).toContain('og:url" content="https://stealorreveal.com/virtual-white-elephant');
+    expect(out).not.toMatch(
+      /<meta[^>]*property="og:url"[^>]*content="https:\/\/stealorreveal\.com"[^>]*>/,
+    );
+  });
+
+  it('extracts ld+json inner text without regex script-tag stripping', () => {
+    const tag =
+      '<script type="application/ld+json" data-rh="true">{"@type":"FAQPage","mainEntity":[]}</script>';
+    expect(ldJsonScriptInnerText(tag)).toBe('{"@type":"FAQPage","mainEntity":[]}');
+    const html = `<html><head>${tag}</head></html>`;
+    expect(() => assertJsonLdTypes(html, ['FAQPage'], '/test')).not.toThrow();
   });
 
   it('dedupes description when name comes after content', () => {

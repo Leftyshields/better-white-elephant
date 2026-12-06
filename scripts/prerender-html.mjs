@@ -68,6 +68,15 @@ export function dedupeHeadTags(html) {
     ['name', 'description'],
     ['property', 'og:title'],
     ['property', 'og:description'],
+    ['property', 'og:url'],
+    ['property', 'og:image'],
+    ['property', 'og:image:width'],
+    ['property', 'og:image:height'],
+    ['property', 'og:image:alt'],
+    ['property', 'og:type'],
+    ['property', 'og:site_name'],
+    ['name', 'twitter:card'],
+    ['name', 'twitter:image'],
     ['name', 'twitter:title'],
     ['name', 'twitter:description'],
   ];
@@ -126,6 +135,84 @@ export function assertDescriptionEquals(html, expected, label) {
   }
 }
 
+export function countMetaByAttr(html, attr, value) {
+  const re = metaSelectorRe(attr, value);
+  return (html.match(re) || []).length;
+}
+
+export function canonicalHref(html) {
+  const tag = html.match(/<link\b[^>]*\brel\s*=\s*["']canonical["'][^>]*>/i);
+  if (!tag) return null;
+  const href =
+    tag[0].match(/\bhref\s*=\s*"([^"]*)"/i) || tag[0].match(/\bhref\s*=\s*'([^']*)'/i);
+  return href ? href[1] : null;
+}
+
+export function assertSingleOgUrlMatchesCanonical(html, label) {
+  const ogUrlCount = countMetaByAttr(html, 'property', 'og:url');
+  if (ogUrlCount !== 1) {
+    throw new Error(`${label} must have exactly one og:url (found ${ogUrlCount})`);
+  }
+  const canonical = canonicalHref(html);
+  const ogTag = html.match(/<meta\b[^>]*\bproperty\s*=\s*["']og:url["'][^>]*>/i);
+  const ogMatch =
+    ogTag?.[0].match(/\bcontent\s*=\s*"([^"]*)"/i) ||
+    ogTag?.[0].match(/\bcontent\s*=\s*'([^']*)'/i);
+  const ogUrl = ogMatch ? ogMatch[1] : null;
+  if (!canonical || !ogUrl || canonical !== ogUrl) {
+    throw new Error(
+      `${label} og:url must equal canonical (canonical ${JSON.stringify(canonical)}, og:url ${JSON.stringify(ogUrl)})`,
+    );
+  }
+}
+
+export function assertNoDuplicateSocialMetas(html, label) {
+  const checks = [
+    ['property', 'og:image'],
+    ['property', 'og:type'],
+    ['property', 'og:site_name'],
+    ['name', 'twitter:card'],
+    ['name', 'twitter:image'],
+  ];
+  for (const [attr, value] of checks) {
+    const count = countMetaByAttr(html, attr, value);
+    if (count !== 1) {
+      throw new Error(`${label} must have exactly one ${attr}=${value} (found ${count})`);
+    }
+  }
+}
+
+/** Inner text of a matched ld+json script element (no regex tag stripping). */
+export function ldJsonScriptInnerText(scriptTag) {
+  const openEnd = scriptTag.indexOf('>');
+  if (openEnd === -1) return '';
+  const closeStart = scriptTag.lastIndexOf('</script>');
+  if (closeStart <= openEnd) return '';
+  return scriptTag.slice(openEnd + 1, closeStart);
+}
+
+export function assertJsonLdTypes(html, types, label) {
+  const scripts = html.match(/<script[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/gi) || [];
+  const found = new Set();
+  for (const script of scripts) {
+    const body = ldJsonScriptInnerText(script);
+    try {
+      const parsed = JSON.parse(body);
+      const nodes = parsed['@graph'] ? parsed['@graph'] : [parsed];
+      for (const node of nodes) {
+        if (node['@type']) found.add(node['@type']);
+      }
+    } catch {
+      /* skip malformed */
+    }
+  }
+  for (const type of types) {
+    if (!found.has(type)) {
+      throw new Error(`${label} prerender must include JSON-LD @type ${type} (found ${[...found].join(', ')})`);
+    }
+  }
+}
+
 export function assertHomeBodyLinks(html, links) {
   for (const { path, text } of links) {
     const escapedPath = path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -164,6 +251,14 @@ export function verifyPrerenderArtifacts(distDir, routes, options = {}) {
     assertSingleH1(html, route.path);
     if (hasRobotsNoindex(html)) {
       throw new Error(`${route.path} must not be noindexed`);
+    }
+    assertSingleOgUrlMatchesCanonical(html, route.path);
+    assertNoDuplicateSocialMetas(html, route.path);
+    if (route.path === '/virtual-white-elephant') {
+      assertJsonLdTypes(html, ['FAQPage', 'WebApplication', 'HowTo'], route.path);
+    }
+    if (route.path === '/how-to-play') {
+      assertJsonLdTypes(html, ['FAQPage', 'HowTo'], route.path);
     }
   }
   if (options.homeLinks) {

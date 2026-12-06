@@ -11,12 +11,12 @@ const routesModule = join(root, 'client/src/seo/marketingRoutes.js');
 
 const { MARKETING_ROUTES, absoluteUrl } = await import(pathToFileURL(routesModule).href);
 
-const lastmod = new Date().toISOString().slice(0, 10);
+const buildDate = new Date().toISOString().slice(0, 10);
 
 const urls = MARKETING_ROUTES.map(
   (route) => `  <url>
     <loc>${absoluteUrl(route.path)}</loc>
-    <lastmod>${lastmod}</lastmod>
+    <lastmod>${route.lastmod ?? buildDate}</lastmod>
     <changefreq>${route.changefreq}</changefreq>
     <priority>${route.priority.toFixed(1)}</priority>
   </url>`,

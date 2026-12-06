@@ -10,7 +10,7 @@ import { absoluteUrl } from '../seo/marketingRoutes.js';
 import { faqPageJsonLd, howToJsonLd } from '../seo/jsonLd.js';
 
 const HOW_TO_STEPS = {
-  name: 'How to play virtual White Elephant on StealOrReveal',
+  name: 'How to play on StealOrReveal',
   description: RULES_SEO.howToPlayDescription,
   steps: [
     'Create a free game and set the price limit and rules.',
