@@ -26,7 +26,13 @@ import {
   hostDisplayNameForPartyDoc,
   isValidPublicHostDisplayName,
 } from '../../../server/lib/display-names.js';
-import { trackCreateParty, trackButtonClick, trackGameAbandoned, trackError } from '../utils/analytics.js';
+import {
+  trackCreateParty,
+  trackButtonClick,
+  trackGameAbandoned,
+  trackError,
+  setOrganizerUserProperty,
+} from '../utils/analytics.js';
 import { createPartyWithInviteToken } from '../utils/partyInvite.js';
 import { seatNameFields } from '../utils/seatDisplayName.js';
 import { usePartyModal } from '../contexts/PartyModalContext.jsx';
@@ -531,9 +537,11 @@ export function Home() {
 
       // Track party creation
       trackCreateParty({
+        party_id: partyId,
         title: partyTitle,
         date: partyDate,
       });
+      setOrganizerUserProperty();
 
       // Reset form and close modal
       setPartyTitle('');

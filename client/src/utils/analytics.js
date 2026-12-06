@@ -1,18 +1,23 @@
 /**
  * Analytics Utility
  * Wrapper for Firebase Analytics and Google Analytics event tracking
- * 
+ *
  * To enable Google Analytics:
  * 1. Go to https://analytics.google.com/
  * 2. Create a property or use an existing one
  * 3. Get your Measurement ID (format: G-XXXXXXXXXX)
  * 4. Add it to your .env file as: VITE_GA_MEASUREMENT_ID=G-XXXXXXXXXX
- * 
+ *
  * Note: Firebase Analytics and Google Analytics will both track events
  * if both are configured. Firebase Analytics data also flows into Google Analytics.
  */
-import { logEvent } from 'firebase/analytics';
+import { logEvent, setDefaultEventParameters, setUserProperties } from 'firebase/analytics';
 import { analytics } from './firebase.js';
+import {
+  buildDefaultEventParameters,
+  captureInternalTrafficFlag,
+  computeClientIsTest,
+} from './analyticsContext.js';
 
 // Initialize Google Analytics if ID is provided
 const GA_MEASUREMENT_ID = import.meta.env.VITE_GA_MEASUREMENT_ID;
@@ -26,10 +31,75 @@ if (GA_MEASUREMENT_ID && typeof window !== 'undefined') {
 
   // Initialize gtag
   window.dataLayer = window.dataLayer || [];
-  function gtag(){window.dataLayer.push(arguments);}
+  function gtag() {
+    window.dataLayer.push(arguments);
+  }
   window.gtag = gtag;
   gtag('js', new Date());
   gtag('config', GA_MEASUREMENT_ID);
+}
+
+/** @type {{ title?: string | null, participants?: unknown[] | null }} */
+let partyAnalyticsHints = {};
+
+/**
+ * Update hints used for client is_test on party-scoped events (best-effort).
+ * Firestore gameMetrics.isTest is authoritative.
+ */
+export function setPartyAnalyticsHints(hints) {
+  partyAnalyticsHints = { ...partyAnalyticsHints, ...hints };
+  defaultParametersApplied = false;
+  ensureDefaultEventParameters();
+}
+
+function applyDefaultEventParameters() {
+  if (typeof window === 'undefined' || !analytics) return;
+  captureInternalTrafficFlag();
+  const defaults = buildDefaultEventParameters(partyAnalyticsHints);
+  try {
+    setDefaultEventParameters(analytics, defaults);
+  } catch (error) {
+    console.error('Firebase Analytics default parameters error:', error);
+  }
+}
+
+let defaultParametersApplied = false;
+
+function ensureDefaultEventParameters() {
+  if (defaultParametersApplied) return;
+  defaultParametersApplied = true;
+  captureInternalTrafficFlag();
+  applyDefaultEventParameters();
+}
+
+function mergeGameEventParams(eventParams) {
+  const isTest = computeClientIsTest({
+    title: partyAnalyticsHints.title,
+    participants: partyAnalyticsHints.participants,
+  });
+  const merged = { ...eventParams, is_test: isTest };
+  if (merged.title !== undefined) delete merged.title;
+  if (merged.participants !== undefined) delete merged.participants;
+  return merged;
+}
+
+function eventParamsNeedGameContext(eventName, eventParams) {
+  if (eventParams.party_id) return true;
+  const partyScoped = new Set([
+    'create_party',
+    'participant_join',
+    'submit_gift',
+    'start_game',
+    'game_action',
+    'game_complete',
+    'game_abandoned',
+    'invite_sent',
+    'share',
+    'gift_scrape',
+    'reaction',
+    'fulfillment',
+  ]);
+  return partyScoped.has(eventName);
 }
 
 /**
@@ -38,10 +108,15 @@ if (GA_MEASUREMENT_ID && typeof window !== 'undefined') {
  * @param {object} eventParams - Additional parameters for the event
  */
 export const trackEvent = (eventName, eventParams = {}) => {
+  ensureDefaultEventParameters();
+  const params = eventParamsNeedGameContext(eventName, eventParams)
+    ? mergeGameEventParams(eventParams)
+    : eventParams;
+
   // Track with Firebase Analytics
   if (analytics) {
     try {
-      logEvent(analytics, eventName, eventParams);
+      logEvent(analytics, eventName, params);
     } catch (error) {
       console.error('Firebase Analytics error:', error);
     }
@@ -50,12 +125,31 @@ export const trackEvent = (eventName, eventParams = {}) => {
   // Track with Google Analytics
   if (typeof window !== 'undefined' && window.gtag && GA_MEASUREMENT_ID) {
     try {
-      window.gtag('event', eventName, eventParams);
+      window.gtag('event', eventName, params);
     } catch (error) {
       console.error('Google Analytics error:', error);
     }
   }
 };
+
+/**
+ * Mark the signed-in user as a party organizer (GA4 user property).
+ */
+export function setOrganizerUserProperty() {
+  if (!analytics) return;
+  try {
+    setUserProperties(analytics, { is_organizer: 'true' });
+  } catch (error) {
+    console.error('Firebase Analytics setUserProperties error:', error);
+  }
+  if (typeof window !== 'undefined' && window.gtag && GA_MEASUREMENT_ID) {
+    try {
+      window.gtag('set', 'user_properties', { is_organizer: 'true' });
+    } catch (error) {
+      console.error('Google Analytics user properties error:', error);
+    }
+  }
+}
 
 /**
  * Track page views
@@ -104,22 +198,17 @@ export const trackLogin = (method) => {
 
 /**
  * Track party creation
- * @param {object} partyData - Party data
+ * @param {object} partyData - Party data (party_id, title, date)
  */
 export const trackCreateParty = (partyData) => {
+  if (partyData?.title) {
+    setPartyAnalyticsHints({ title: partyData.title });
+  }
   trackEvent('create_party', {
+    party_id: partyData.party_id,
     has_title: !!partyData.title,
     has_date: !!partyData.date,
-  });
-};
-
-/**
- * Track party join
- * @param {string} partyId - Party ID
- */
-export const trackJoinParty = (partyId) => {
-  trackEvent('join_party', {
-    party_id: partyId,
+    is_test: computeClientIsTest({ title: partyData.title }),
   });
 };
 
@@ -142,6 +231,7 @@ export const trackStartGame = (partyId, participantCount) => {
   trackEvent('start_game', {
     party_id: partyId,
     participant_count: participantCount,
+    game_status: 'started',
   });
 };
 
@@ -170,15 +260,24 @@ export const trackButtonClick = (buttonName, location) => {
 };
 
 /**
- * Track game completion
+ * Track game completion (host browser only; see useGameEngine)
  * @param {string} partyId - Party ID
  * @param {number} duration - Game duration in seconds
  * @param {number} totalActions - Total number of actions in the game
  * @param {number} stealCount - Total number of steals
  * @param {boolean} boomerangMode - Whether boomerang mode was enabled
  * @param {number} totalReactions - Total number of emoji reactions (hype level)
+ * @param {number} participantCount - Final roster size
  */
-export const trackGameComplete = (partyId, duration, totalActions, stealCount, boomerangMode, totalReactions = 0) => {
+export const trackGameComplete = (
+  partyId,
+  duration,
+  totalActions,
+  stealCount,
+  boomerangMode,
+  totalReactions = 0,
+  participantCount = 0,
+) => {
   trackEvent('game_complete', {
     party_id: partyId,
     duration_seconds: duration,
@@ -186,6 +285,8 @@ export const trackGameComplete = (partyId, duration, totalActions, stealCount, b
     steal_count: stealCount,
     boomerang_mode: boomerangMode,
     total_reactions: totalReactions,
+    participant_count: participantCount,
+    game_status: 'completed',
   });
 };
 
@@ -200,6 +301,7 @@ export const trackGameAbandoned = (partyId, phase, participantCount) => {
     party_id: partyId,
     phase: phase,
     participant_count: participantCount,
+    game_status: 'abandoned',
   });
 };
 
@@ -328,4 +430,3 @@ export const trackMilestone = (milestone) => {
     milestone: milestone,
   });
 };
-

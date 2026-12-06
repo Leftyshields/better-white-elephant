@@ -9,7 +9,8 @@ import { useParty } from './useParty.js';
 import { gameReducer, initialState, ActionTypes, gameActions } from '../reducers/gameReducer.js';
 import { io } from 'socket.io-client';
 import { auth } from '../utils/firebase.js';
-import { trackGameAction, trackGameComplete, trackError, trackEvent } from '../utils/analytics.js';
+import { trackGameAction, trackGameComplete, trackError, setPartyAnalyticsHints } from '../utils/analytics.js';
+import { markGameCompleteSent, shouldSendHostGameComplete } from '../utils/analyticsContext.js';
 import { SERVER_URL } from '../utils/config.js';
 import { canPlayerSkipTurn } from '../utils/skipTurnEligibility.js';
 import { hasPickedThisTurn, isOwnWrappedGiftLocked } from '../utils/turnRules.js';
@@ -25,6 +26,8 @@ export function useGameEngine(partyId) {
   const pendingOptimisticUpdateRef = useRef(null);
   const giftsRef = useRef(gifts);
   const participantsRef = useRef(participants);
+  const partyRef = useRef(party);
+  const userRef = useRef(user);
   const retryCountRef = useRef(0);
   const retryTimeoutRef = useRef(null);
   const lastSocketToastRef = useRef({ message: null, atMs: 0 });
@@ -34,7 +37,9 @@ export function useGameEngine(partyId) {
   useEffect(() => {
     giftsRef.current = gifts;
     participantsRef.current = participants;
-  }, [gifts, participants]);
+    partyRef.current = party;
+    userRef.current = user;
+  }, [gifts, participants, party, user]);
 
   useEffect(() => {
     setJoinDeniedAsNonParticipant(false);
@@ -143,39 +148,51 @@ export function useGameEngine(partyId) {
         pendingOptimisticUpdateRef.current = null;
         // Use refs to get latest values
         dispatch(gameActions.gameEnded(finalState.state, giftsRef.current, participantsRef.current));
-        
-        // Track game completion with metrics
+
+        // Host-only GA4 game_complete, once per party (localStorage sor_gc_{partyId})
+        const currentParty = partyRef.current;
+        const currentUser = userRef.current;
+        if (
+          !shouldSendHostGameComplete({
+            uid: currentUser?.uid,
+            adminId: currentParty?.adminId,
+            partyId,
+          })
+        ) {
+          return;
+        }
+
         const gameState = finalState.state;
         const history = gameState?.history || [];
         const participants = participantsRef.current || [];
-        
-        // Calculate metrics
+
+        setPartyAnalyticsHints({
+          title: currentParty?.title,
+          participants,
+        });
+
         const totalActions = history.length;
-        const stealCount = history.filter(h => h.type === 'STEAL').length;
+        const stealCount = history.filter((h) => h.type === 'STEAL').length;
         const boomerangMode = gameState?.config?.returnToStart || false;
-        
-        // Calculate duration (if we have start time)
+
         const endTime = new Date();
-        const startTime = party?.startedAt?.toDate?.() || party?.createdAt?.toDate?.() || new Date();
-        const duration = Math.floor((endTime.getTime() - startTime.getTime()) / 1000); // Duration in seconds
-        
-        // Track completion with participant count
+        const startTime =
+          currentParty?.startedAt?.toDate?.() || currentParty?.createdAt?.toDate?.() || new Date();
+        const duration = Math.floor((endTime.getTime() - startTime.getTime()) / 1000);
+
         const participantCount = participants.length;
         const totalReactions = gameState?.reactionCount || 0;
+
         trackGameComplete(
           partyId,
           duration,
           totalActions,
           stealCount,
           boomerangMode,
-          totalReactions
+          totalReactions,
+          participantCount,
         );
-        
-        // Also track participant count as a separate event for analytics
-        trackEvent('game_complete_participants', {
-          party_id: partyId,
-          participant_count: participantCount,
-        });
+        markGameCompleteSent(partyId);
       });
 
       socket.on('error', ({ message, code }) => {

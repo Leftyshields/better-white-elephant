@@ -31,21 +31,15 @@ Complete list of analytics events tracked in StealOrReveal, for building dashboa
 #### `create_party`
 **Description**: User creates a new party/game  
 **Parameters**:
+- `party_id` (string): Party identifier
 - `has_title` (boolean): Whether party has a title
 - `has_date` (boolean): Whether party has a date set
+- `is_test` (string): `"true"` or `"false"` (client best-effort; Firestore `gameMetrics.isTest` is authoritative)
 
 **Location**: `client/src/pages/Home.jsx`  
-**When**: Party is successfully created
+**When**: Party is successfully created  
 
----
-
-#### `join_party`
-**Description**: User joins an existing party  
-**Parameters**:
-- `party_id` (string): Party identifier
-
-**Location**: Currently defined but not actively used  
-**When**: User joins a party (via invite or direct link)
+**User property** (same moment): `is_organizer` = `"true"` via Firebase `setUserProperties`.
 
 ---
 
@@ -116,6 +110,8 @@ Complete list of analytics events tracked in StealOrReveal, for building dashboa
 **Parameters**:
 - `party_id` (string): Party identifier
 - `participant_count` (number): Number of participants when game starts
+- `game_status` (string): `"started"`
+- `is_test` (string): `"true"` or `"false"` (default event parameters / party context)
 
 **Location**: `client/src/components/PartyLobby.jsx`  
 **When**: Host clicks "Start Game" and game begins
@@ -142,26 +138,19 @@ Complete list of analytics events tracked in StealOrReveal, for building dashboa
 **Description**: Game ends successfully  
 **Parameters**:
 - `party_id` (string): Party identifier
+- `participant_count` (number): Final roster size when the game ended
 - `duration_seconds` (number): Total game duration in seconds
 - `total_actions` (number): Total number of actions in the game
 - `steal_count` (number): Total number of steals
 - `boomerang_mode` (boolean): Whether boomerang mode was enabled
+- `total_reactions` (number): Emoji reaction count at end
+- `game_status` (string): `"completed"`
+- `is_test` (string): `"true"` or `"false"`
 
 **Location**: `client/src/hooks/useGameEngine.js`  
-**When**: Game ends (via `game-ended` socket event)
+**When**: Game ends (via `game-ended` socket event), **once per party**, from the **host browser only** (`party.adminId` equals signed-in uid). Deduped with `localStorage` key `sor_gc_{partyId}`.
 
 **Key Metric**: Use this to calculate completion rate (game_complete / start_game)
-
----
-
-#### `game_complete_participants`
-**Description**: Additional event tracking participant count at game completion  
-**Parameters**:
-- `party_id` (string): Party identifier
-- `participant_count` (number): Number of participants when game completed
-
-**Location**: `client/src/hooks/useGameEngine.js`  
-**When**: Game ends (fires alongside `game_complete`)
 
 ---
 
@@ -370,11 +359,20 @@ Complete list of analytics events tracked in StealOrReveal, for building dashboa
 - `boomerang_mode` (boolean): Whether boomerang mode enabled
 - `action` (string): Action type (`reveal`, `steal`, `end_turn`)
 - `phase` (string): Game phase (`lobby`, `setup`, `in_progress`)
+- `game_status` (string): Lifecycle (`started`, `completed`, `abandoned` where sent)
+- `is_test` (string): `"true"` or `"false"` on party-scoped game events
+- `environment` (string): `"production"` on stealorreveal.com; otherwise `development` or `preview`
+- `traffic_type` (string): `"internal"` on localhost, `127.0.0.1`, `*.web.app`, `*.firebaseapp.com`, or after `/?internal=1` (localStorage)
+
+### User properties
+- `is_organizer` (string): `"true"` after the user successfully creates a party
 
 ## Implementation Notes
 
 - All events are sent to both Firebase Analytics and Google Analytics
 - Events use the `trackEvent()` function which handles both platforms
+- Default event parameters (`environment`, `is_test`, `traffic_type` when applicable) are set via Firebase `setDefaultEventParameters` in `client/src/utils/analytics.js`
+- The dead `join_party` wrapper was removed; `participant_join` is the join event
 - Some events are defined but not yet implemented (marked as "Currently defined but not actively used")
 - Error tracking is comprehensive and covers all major error scenarios
 - Conversion funnel tracking is fully implemented for the main user journey
