@@ -80,15 +80,56 @@ function ensureDefaultEventParameters() {
   }
 }
 
+/** Params allowed on any event sent to GA4 / Firebase (no free-form or PII fields). */
+const ALLOWED_EVENT_PARAM_KEYS = new Set([
+  'action',
+  'boomerang_mode',
+  'button_name',
+  'duration_seconds',
+  'environment',
+  'error',
+  'error_message',
+  'error_type',
+  'feature_name',
+  'game_status',
+  'gift_id',
+  'has_date',
+  'has_title',
+  'invite_method',
+  'is_test',
+  'location',
+  'method',
+  'milestone',
+  'page',
+  'page_location',
+  'page_title',
+  'participant_count',
+  'party_id',
+  'phase',
+  'reaction_type',
+  'steal_count',
+  'success',
+  'total_actions',
+  'total_reactions',
+  'traffic_type',
+]);
+
+function allowlistEventParams(eventParams) {
+  const allowed = {};
+  for (const [key, value] of Object.entries(eventParams)) {
+    if (ALLOWED_EVENT_PARAM_KEYS.has(key) && value !== undefined) {
+      allowed[key] = value;
+    }
+  }
+  return allowed;
+}
+
 function mergeGameEventParams(eventParams) {
   const isTest = computeClientIsTest({
     title: partyAnalyticsHints.title,
     participants: partyAnalyticsHints.participants,
   });
-  const merged = { ...eventParams, is_test: isTest };
-  if (merged.title !== undefined) delete merged.title;
-  if (merged.participants !== undefined) delete merged.participants;
-  return merged;
+  return { ...eventParams, is_test: isTest };
 }
 
 function eventParamsNeedGameContext(eventName, eventParams) {
@@ -118,9 +159,10 @@ function eventParamsNeedGameContext(eventName, eventParams) {
 export const trackEvent = (eventName, eventParams = {}) => {
   try {
     ensureDefaultEventParameters();
-    const params = eventParamsNeedGameContext(eventName, eventParams)
+    const rawParams = eventParamsNeedGameContext(eventName, eventParams)
       ? mergeGameEventParams(eventParams)
       : eventParams;
+    const params = allowlistEventParams(rawParams);
 
     if (analytics) {
       try {

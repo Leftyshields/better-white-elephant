@@ -21,6 +21,8 @@ import {
   setOrganizerUserProperty,
   trackStartGame,
   setPartyAnalyticsHints,
+  trackEvent,
+  trackGameComplete,
 } from '../../utils/analytics.js';
 import {
   buildDefaultEventParameters,
@@ -127,9 +129,8 @@ describe('trackCreateParty and organizer property', () => {
       title: 'Test Party',
       date: '2026-12-01',
     });
-    expect(logEvent).toHaveBeenCalledWith(
-      {},
-      'create_party',
+    const createParams = logEvent.mock.calls.find((call) => call[1] === 'create_party')?.[2];
+    expect(createParams).toEqual(
       expect.objectContaining({
         party_id: 'abc123',
         is_test: 'true',
@@ -137,6 +138,26 @@ describe('trackCreateParty and organizer property', () => {
         has_date: true,
       }),
     );
+    expect(createParams).not.toHaveProperty('title');
+  });
+
+  it('logEvent strips disallowed keys such as title from create_party and game_complete', () => {
+    setPartyAnalyticsHints({ title: 'Secret Title', participants: [{ uid: 'u1' }] });
+    trackEvent('create_party', {
+      party_id: 'x',
+      title: 'Secret Title',
+      participants: [{ uid: 'u1' }],
+      has_title: true,
+      has_date: false,
+    });
+    const createParams = logEvent.mock.calls.find((call) => call[1] === 'create_party')?.[2];
+    expect(createParams).not.toHaveProperty('title');
+    expect(createParams).not.toHaveProperty('participants');
+
+    logEvent.mockClear();
+    trackGameComplete('party-1', 60, 5, 2, true, 1, 4);
+    const completeParams = logEvent.mock.calls.find((call) => call[1] === 'game_complete')?.[2];
+    expect(completeParams).not.toHaveProperty('title');
   });
 
   it('setOrganizerUserProperty sets is_organizer', () => {

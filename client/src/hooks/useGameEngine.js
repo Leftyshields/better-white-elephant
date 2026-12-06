@@ -149,50 +149,56 @@ export function useGameEngine(partyId) {
         // Use refs to get latest values
         dispatch(gameActions.gameEnded(finalState.state, giftsRef.current, participantsRef.current));
 
-        // Host-only GA4 game_complete, once per party (localStorage sor_gc_{partyId})
-        const currentParty = partyRef.current;
-        const currentUser = userRef.current;
-        if (
-          !shouldSendHostGameComplete({
-            uid: currentUser?.uid,
-            adminId: currentParty?.adminId,
+        try {
+          // Host-only GA4 game_complete, once per party (localStorage sor_gc_{partyId})
+          const currentParty = partyRef.current;
+          const currentUser = userRef.current;
+          if (
+            !shouldSendHostGameComplete({
+              uid: currentUser?.uid,
+              adminId: currentParty?.adminId,
+              partyId,
+            })
+          ) {
+            return;
+          }
+
+          const gameState = finalState.state;
+          const history = gameState?.history || [];
+          const participants = participantsRef.current || [];
+
+          setPartyAnalyticsHints({
+            title: currentParty?.title,
+            participants,
+          });
+
+          const totalActions = history.length;
+          const stealCount = history.filter((h) => h.type === 'STEAL').length;
+          const boomerangMode = gameState?.config?.returnToStart || false;
+
+          const endTime = new Date();
+          const startTime =
+            currentParty?.startedAt?.toDate?.() ||
+            currentParty?.createdAt?.toDate?.() ||
+            new Date();
+          const duration = Math.floor((endTime.getTime() - startTime.getTime()) / 1000);
+
+          const participantCount = participants.length;
+          const totalReactions = gameState?.reactionCount || 0;
+
+          trackGameComplete(
             partyId,
-          })
-        ) {
-          return;
+            duration,
+            totalActions,
+            stealCount,
+            boomerangMode,
+            totalReactions,
+            participantCount,
+          );
+          markGameCompleteSent(partyId);
+        } catch (error) {
+          console.error('Analytics game-ended error:', error);
         }
-
-        const gameState = finalState.state;
-        const history = gameState?.history || [];
-        const participants = participantsRef.current || [];
-
-        setPartyAnalyticsHints({
-          title: currentParty?.title,
-          participants,
-        });
-
-        const totalActions = history.length;
-        const stealCount = history.filter((h) => h.type === 'STEAL').length;
-        const boomerangMode = gameState?.config?.returnToStart || false;
-
-        const endTime = new Date();
-        const startTime =
-          currentParty?.startedAt?.toDate?.() || currentParty?.createdAt?.toDate?.() || new Date();
-        const duration = Math.floor((endTime.getTime() - startTime.getTime()) / 1000);
-
-        const participantCount = participants.length;
-        const totalReactions = gameState?.reactionCount || 0;
-
-        trackGameComplete(
-          partyId,
-          duration,
-          totalActions,
-          stealCount,
-          boomerangMode,
-          totalReactions,
-          participantCount,
-        );
-        markGameCompleteSent(partyId);
       });
 
       socket.on('error', ({ message, code }) => {
