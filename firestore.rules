@@ -424,12 +424,12 @@ service cloud.firestore {
 
     // Party code index (item 10): written and read only by the game server (Admin SDK,
     // server/lib/party-code.js). No client may get or list codes, so they can't be enumerated.
-    // Aggregate game metrics (Admin SDK only; one doc per party, no personal fields)
-    match /gameMetrics/{id} {
+    match /partyCodes/{code} {
       allow read, write: if false;
     }
 
-    match /partyCodes/{code} {
+    // Aggregate game metrics (Admin SDK only; one doc per party, no personal fields)
+    match /gameMetrics/{id} {
       allow read, write: if false;
     }
 

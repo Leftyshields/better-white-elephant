@@ -172,6 +172,37 @@ function timestampMs(t) {
   return t?.toMillis?.() ?? null;
 }
 
+test('buildMetricsDoc: deleted path uses sticky isTest, not prev.adminId', () => {
+  const prev = {
+    partyId: 'party-deleted',
+    isTest: true,
+    testReasons: ['title_test_prefix'],
+    peakSeats: 3,
+    peakEngagedSeats: 2,
+    status: 'LOBBY',
+    outcome: 'open',
+    completionRecorded: false,
+    source: 'trigger',
+    createdAt: NOW,
+    updatedAt: NOW,
+    lastActivityAt: NOW,
+    partyDate: null,
+    startedAt: null,
+    endedAt: null,
+    abandonmentCheckedAt: null,
+    abandonmentReason: null,
+    peakRecordedAt: NOW,
+    metricsWrittenAt: NOW,
+    startedAtApprox: false,
+    deleted: false,
+    adminId: 'should-not-be-used',
+  };
+  const doc = buildMetricsDoc(prev, null, [], NOW, { source: 'retention_pre_delete', deleted: true });
+  assert.equal(doc.isTest, true);
+  assert.equal(doc.testReasons.includes('title_test_prefix'), true);
+  assert.equal(doc.status, 'DELETED');
+});
+
 test('buildMetricsDoc: document keys match allowlist only (no personal fields)', () => {
   const host = 'host-fake-009';
   const party = {

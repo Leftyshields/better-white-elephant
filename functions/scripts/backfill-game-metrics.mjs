@@ -8,6 +8,13 @@ import { fileURLToPath } from 'node:url';
 import admin from 'firebase-admin';
 import { upsertGameMetrics } from '../gameMetrics.js';
 import { parseParamList, classifyTest } from '../gameMetricsLogic.js';
+import {
+  capturePartiesFingerprint,
+  partiesFingerprintUnchanged,
+  resolveBackfillProjectId,
+} from './backfill-game-metrics-lib.mjs';
+
+export { capturePartiesFingerprint, partiesFingerprintUnchanged, resolveBackfillProjectId };
 
 function parseArgs(argv) {
   const write = argv.includes('--write');
@@ -31,6 +38,11 @@ export async function runBackfillGameMetrics(db, options = {}) {
   };
 
   const setCalls = { count: 0 };
+
+  let partiesBeforeWrite = null;
+  if (write) {
+    partiesBeforeWrite = await capturePartiesFingerprint(db);
+  }
 
   const partiesSnap = await db.collection('parties').get();
   report.partyCount = partiesSnap.size;
@@ -71,30 +83,39 @@ export async function runBackfillGameMetrics(db, options = {}) {
     }
   }
 
+  if (write && partiesBeforeWrite) {
+    const partiesAfterWrite = await capturePartiesFingerprint(db);
+    if (!partiesFingerprintUnchanged(partiesBeforeWrite, partiesAfterWrite)) {
+      throw new Error('backfill mutated parties collection (count or latest updatedAt changed)');
+    }
+    report.partiesUnchanged = true;
+  }
+
   report.setCalls = setCalls.count;
   return report;
 }
 
-export function assertBackfillDidNotMutateParties(db) {
-  const forbidden = ['update', 'delete'];
-  for (const method of forbidden) {
-    if (typeof db.collection('parties').doc('x')[method] === 'function') {
-      const original = db.collection('parties').doc('x')[method];
-      db.collection('parties').doc('x')[method] = () => {
-        throw new Error(`backfill must not call parties.${method}`);
-      };
-      db.collection('parties').doc('x').__restore = () => {
-        db.collection('parties').doc('x')[method] = original;
-      };
-    }
-  }
-}
-
 const isMain = process.argv[1] === fileURLToPath(import.meta.url);
 if (isMain) {
-  const { write } = parseArgs(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const resolved = resolveBackfillProjectId(argv);
+  if ('error' in resolved) {
+    if (resolved.error === 'missing') {
+      console.error('backfill-game-metrics: --project <id> is required');
+    } else {
+      console.error(
+        `backfill-game-metrics: --project ${resolved.projectId} does not match GOOGLE_CLOUD_PROJECT/GCLOUD_PROJECT (${resolved.cloudProject})`,
+      );
+    }
+    process.exit(1);
+  }
+
+  const { projectId } = resolved;
+  console.log(`backfill-game-metrics: target project ${projectId}`);
+
+  const { write } = parseArgs(argv);
   if (!admin.apps.length) {
-    admin.initializeApp();
+    admin.initializeApp({ projectId });
   }
   const db = admin.firestore();
   const internalHostUids = parseParamList(process.env.GAME_METRICS_INTERNAL_HOST_UIDS ?? '');
@@ -102,18 +123,23 @@ if (isMain) {
     process.env.GAME_METRICS_PRODUCTION_OVERRIDE_PARTY_IDS ?? '',
   );
 
-  const report = await runBackfillGameMetrics(db, {
-    write,
-    internalHostUids,
-    productionOverridePartyIds,
-  });
-
-  const outPath = '/workspace/sor-analytics/backfill-report.json';
   try {
-    writeFileSync(outPath, JSON.stringify(report, null, 2));
-  } catch {
-    writeFileSync('backfill-report.json', JSON.stringify(report, null, 2));
-  }
+    const report = await runBackfillGameMetrics(db, {
+      write,
+      internalHostUids,
+      productionOverridePartyIds,
+    });
 
-  console.log(JSON.stringify(report));
+    const outPath = '/workspace/sor-analytics/backfill-report.json';
+    try {
+      writeFileSync(outPath, JSON.stringify(report, null, 2));
+    } catch {
+      writeFileSync('backfill-report.json', JSON.stringify(report, null, 2));
+    }
+
+    console.log(JSON.stringify(report));
+  } catch (err) {
+    console.error(err?.message ?? err);
+    process.exit(1);
+  }
 }

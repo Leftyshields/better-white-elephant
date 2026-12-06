@@ -3,7 +3,11 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { snapshotGameMetricsBeforePartyDeletes, upsertGameMetrics } from './gameMetrics.js';
+import {
+  runRetentionMetricsSnapshotBeforeDeletes,
+  snapshotGameMetricsBeforePartyDeletes,
+  upsertGameMetrics,
+} from './gameMetrics.js';
 import { runBackfillGameMetrics } from './scripts/backfill-game-metrics.mjs';
 
 function makeFakeDb() {
@@ -213,6 +217,30 @@ test('backfill --write writes one doc per party and is idempotent', async () => 
   assert.equal(first.peakEngagedSeats, second.peakEngagedSeats);
   assert.equal(first.isTest, second.isTest);
   assert.equal(first.source, second.source);
+});
+
+test('runRetentionMetricsSnapshotBeforeDeletes continues when getGameMetricsConfig throws', async () => {
+  let deleteWouldRun = false;
+  const db = {
+    collection: () => ({
+      doc: () => ({
+        collection: () => ({
+          get: async () => {
+            deleteWouldRun = true;
+            return { docs: [] };
+          },
+        }),
+      }),
+    }),
+  };
+  const r = await runRetentionMetricsSnapshotBeforeDeletes(db, [], {
+    getGameMetricsConfig: () => {
+      throw new Error('param load failed');
+    },
+  });
+  assert.equal(r.skipped, true);
+  assert.equal(r.failures, 0);
+  assert.equal(deleteWouldRun, false);
 });
 
 test('snapshotGameMetricsBeforePartyDeletes counts failures but does not throw', async () => {

@@ -140,6 +140,27 @@ export async function snapshotGameMetricsBeforePartyDeletes(db, partyDocs, confi
   return { failures };
 }
 
+/**
+ * Retention-only: snapshot metrics before party deletes. Never blocks deletes if config/setup fails.
+ * @param {FirebaseFirestore.Firestore} db
+ * @param {Array<{ id: string, data: () => Record<string, unknown>, ref: FirebaseFirestore.DocumentReference }>} partyDocs
+ * @param {{ getGameMetricsConfig?: () => { internalHostUids: string[], productionOverridePartyIds: string[] } }} [options]
+ */
+export async function runRetentionMetricsSnapshotBeforeDeletes(db, partyDocs, options = {}) {
+  const loadConfig = options.getGameMetricsConfig ?? getGameMetricsConfig;
+  try {
+    const config = loadConfig();
+    return await snapshotGameMetricsBeforePartyDeletes(db, partyDocs, config);
+  } catch (err) {
+    console.error('gameMetrics retention setup failed; continuing party deletes', {
+      code: err?.code,
+      name: err?.name,
+      message: err?.message,
+    });
+    return { failures: 0, skipped: true };
+  }
+}
+
 export { shouldRecordMetricsForPartyWrite, getGameMetricsConfig };
 
 /**
@@ -215,6 +236,7 @@ export const gameMetricsSweep = onSchedule(
     schedule: 'every day 01:00',
     timeZone: 'UTC',
     region: 'us-central1',
+    timeoutSeconds: 540,
   },
   async () => {
     console.log('gameMetricsSweep starting');
