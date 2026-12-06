@@ -39,23 +39,6 @@ const ANALYTICS_PAGE_LOCATION_QUERY_KEYS = new Set([
   'srsltid',
 ]);
 
-if (GA_MEASUREMENT_ID && typeof window !== 'undefined') {
-  // Load Google Analytics script
-  const script1 = document.createElement('script');
-  script1.async = true;
-  script1.src = `https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`;
-  document.head.appendChild(script1);
-
-  // Initialize gtag
-  window.dataLayer = window.dataLayer || [];
-  function gtag() {
-    window.dataLayer.push(arguments);
-  }
-  window.gtag = gtag;
-  gtag('js', new Date());
-  gtag('config', GA_MEASUREMENT_ID, { send_page_view: false });
-}
-
 const PENDING_PAGE_VIEWS_MAX = 10;
 const PARTY_ANALYTICS_PAGE_TITLE = 'Party | StealOrReveal';
 
@@ -199,6 +182,56 @@ export function syncAnalyticsPageContext(pathname) {
   applyFirebaseDefaultEventParameters();
 }
 
+/**
+ * Sanitized Firebase Analytics init config (and gtag set/config) for the given pathname.
+ */
+export function buildFirebaseAnalyticsInitConfig(pathname = currentPathname()) {
+  activeSanitizedPageContext = buildSanitizedPageContext(pathname);
+  applyGtagPageContext(activeSanitizedPageContext);
+  return { send_page_view: false, ...pageContextGtagFields(activeSanitizedPageContext) };
+}
+
+export function refreshFirebaseDefaultEventParameters() {
+  applyFirebaseDefaultEventParameters();
+}
+
+function installGtagLoader() {
+  if (!GA_MEASUREMENT_ID || typeof window === 'undefined') {
+    return;
+  }
+  window.dataLayer = window.dataLayer || [];
+  if (window.gtag) {
+    return;
+  }
+  const script1 = document.createElement('script');
+  script1.async = true;
+  script1.src = `https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`;
+  document.head.appendChild(script1);
+
+  function gtag() {
+    window.dataLayer.push(arguments);
+  }
+  window.gtag = gtag;
+}
+
+function bootstrapBrowserAnalytics() {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    installGtagLoader();
+    if (GA_MEASUREMENT_ID && window.gtag) {
+      window.gtag('js', new Date());
+      syncAnalyticsPageContext(currentPathname());
+      return;
+    }
+    activeSanitizedPageContext = buildSanitizedPageContext(currentPathname());
+    applyFirebaseDefaultEventParameters();
+  } catch (error) {
+    console.error('Analytics bootstrap error:', error);
+  }
+}
+
 function commitSanitizedPageLocation(pageLocation) {
   lastSanitizedPageLocation = pageLocation;
 }
@@ -221,6 +254,9 @@ export function notifyFirebaseAnalyticsSupport(supported) {
 }
 
 function enqueuePendingPageView(params) {
+  if (typeof params.page_location === 'string') {
+    commitSanitizedPageLocation(params.page_location);
+  }
   pendingPageViews.push(params);
   while (pendingPageViews.length > PENDING_PAGE_VIEWS_MAX) {
     pendingPageViews.shift();
@@ -469,13 +505,7 @@ export const trackPageView = (pathname) => {
   }
 };
 
-if (typeof window !== 'undefined') {
-  try {
-    syncAnalyticsPageContext(currentPathname());
-  } catch (error) {
-    console.error('Analytics initial page context error:', error);
-  }
-}
+bootstrapBrowserAnalytics();
 
 /**
  * Track user sign up

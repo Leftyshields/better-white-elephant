@@ -33,6 +33,7 @@ import {
   syncAnalyticsPageContext,
   notifyFirebaseAnalyticsSupport,
   flushPendingPageViews,
+  buildFirebaseAnalyticsInitConfig,
 } from '../../utils/analytics.js';
 import {
   buildDefaultEventParameters,
@@ -334,9 +335,10 @@ describe('trackPageView', () => {
       },
     });
     const { trackPageView: trackPageViewFresh } = await import('../../utils/analytics.js');
+    gtagFn.mockClear();
     trackPageViewFresh('/rules');
     expect(logEvent).toHaveBeenCalledTimes(1);
-    expect(gtagFn).not.toHaveBeenCalled();
+    expect(gtagFn.mock.calls.filter((call) => call[0] === 'event')).toHaveLength(0);
     vi.unstubAllEnvs();
     vi.resetModules();
   });
@@ -530,19 +532,20 @@ describe('global sanitized page context', () => {
     );
   });
 
-  it('sets clean defaults on module init for a party URL with invite hash and query', async () => {
-    vi.stubEnv('VITE_GA_MEASUREMENT_ID', '');
+  it('sets sanitized gtag fields before the first config on module load', async () => {
+    vi.stubEnv('VITE_GA_MEASUREMENT_ID', 'G-ABC123XYZ');
     vi.resetModules();
-    const gtagFn = vi.fn();
+    document.head.appendChild = vi.fn();
+    const dataLayer = [];
     vi.stubGlobal('window', {
       location: {
         hostname: 'stealorreveal.com',
         origin: 'https://stealorreveal.com',
-        pathname: '/party/landing-id',
+        pathname: '/party/x',
         search: '?t=secret',
         hash: '#t=tok',
       },
-      gtag: gtagFn,
+      dataLayer,
       localStorage: {
         store: {},
         getItem(key) {
@@ -553,15 +556,85 @@ describe('global sanitized page context', () => {
         },
       },
     });
-    document.title = "You're invited to LeakMe | StealOrReveal";
+    document.title = "You're invited to DistinctiveLeakTitleXYZ | StealOrReveal";
     await import('../../utils/analytics.js');
-    expect(gtagFn).toHaveBeenCalledWith(
-      'set',
-      expect.objectContaining({
-        page_title: 'Party | StealOrReveal',
-        page_location: 'https://stealorreveal.com/party/landing-id',
-      }),
-    );
+
+    const sanitizedTitle = 'Party | StealOrReveal';
+    const sanitizedLocation = 'https://stealorreveal.com/party/x';
+
+    const layerCommand = (entry, command) => entry?.[0] === command;
+    const firstSetIndex = dataLayer.findIndex((entry) => layerCommand(entry, 'set'));
+    const firstConfigIndex = dataLayer.findIndex((entry) => layerCommand(entry, 'config'));
+    expect(firstSetIndex).toBeGreaterThanOrEqual(0);
+    expect(firstConfigIndex).toBeGreaterThan(firstSetIndex);
+
+    const firstSetFields = dataLayer[firstSetIndex][1];
+    expect(firstSetFields.page_title).toBe(sanitizedTitle);
+    expect(firstSetFields.page_location).toBe(sanitizedLocation);
+    expect(firstSetFields.page_title).not.toContain('DistinctiveLeakTitleXYZ');
+
+    for (const entry of dataLayer) {
+      if (!layerCommand(entry, 'config')) {
+        continue;
+      }
+      expect(entry[1]).toBe('G-ABC123XYZ');
+      expect(entry[2]).toEqual(
+        expect.objectContaining({
+          send_page_view: false,
+          page_title: sanitizedTitle,
+          page_location: sanitizedLocation,
+        }),
+      );
+      expect(entry[2].page_location).not.toContain('t=secret');
+      expect(entry[2].page_title).not.toContain('DistinctiveLeakTitleXYZ');
+    }
+
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('buildFirebaseAnalyticsInitConfig returns sanitized fields for initializeAnalytics', () => {
+    document.title = "You're invited to DistinctiveLeakTitleXYZ | StealOrReveal";
+    window.location.pathname = '/party/x';
+    window.location.search = '?t=secret';
+    const config = buildFirebaseAnalyticsInitConfig('/party/x');
+    expect(config).toEqual({
+      send_page_view: false,
+      page_title: 'Party | StealOrReveal',
+      page_location: 'https://stealorreveal.com/party/x',
+    });
+    expect(config.page_title).not.toContain('DistinctiveLeakTitleXYZ');
+    expect(config.page_location).not.toContain('t=secret');
+  });
+
+  it('chains page_referrer from enqueued page_location while Firebase analytics is pending', async () => {
+    vi.stubEnv('VITE_FIREBASE_MEASUREMENT_ID', 'G-FBONLY');
+    vi.stubEnv('VITE_GA_MEASUREMENT_ID', '');
+    vi.resetModules();
+    firebaseState.analytics = null;
+    vi.stubGlobal('window', {
+      location: {
+        hostname: 'stealorreveal.com',
+        origin: 'https://stealorreveal.com',
+        pathname: '/',
+        search: '',
+      },
+      localStorage: {
+        store: {},
+        getItem(key) {
+          return this.store[key] ?? null;
+        },
+        setItem(key, value) {
+          this.store[key] = value;
+        },
+      },
+    });
+    const mod = await import('../../utils/analytics.js');
+    mod.trackPageView('/party/enqueued-a');
+    mod.trackPageView('/party/enqueued-b');
+    firebaseState.analytics = {};
+    mod.flushPendingPageViews();
+    expect(logEvent.mock.calls[1][2].page_referrer).toBe('https://stealorreveal.com/party/enqueued-a');
     vi.unstubAllEnvs();
     vi.resetModules();
   });

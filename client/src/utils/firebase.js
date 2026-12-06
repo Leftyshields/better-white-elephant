@@ -36,17 +36,17 @@ if (typeof window !== 'undefined') {
             return undefined;
           }
           try {
+            const pathname = window.location.pathname || '/';
+            const initConfig = mod.buildFirebaseAnalyticsInitConfig(pathname);
             analytics = initializeAnalytics(app, {
-              config: {
-                send_page_view: false,
-              },
+              config: initConfig,
             });
           } catch (error) {
             console.error('Firebase Analytics initializeAnalytics error:', error);
             mod.notifyFirebaseAnalyticsSupport(false);
             return undefined;
           }
-          mod.syncAnalyticsPageContext(window.location.pathname || '/');
+          mod.refreshFirebaseDefaultEventParameters();
           return mod.flushPendingPageViews();
         })
         .catch((error) => {
