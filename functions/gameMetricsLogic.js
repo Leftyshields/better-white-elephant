@@ -203,7 +203,7 @@ export function buildMetricsDoc(prev, party, seatDocs, now, opts) {
   }
 
   const participantIds = seatDocs.map((d) => d.id);
-  const partyForTest = party ? { ...party, id: partyId } : { id: partyId, adminId: prev?.adminId };
+  const partyForTest = party ? { ...party, id: partyId } : { id: partyId };
   const testClass = mergeStickyIsTest(
     prev,
     classifyTest(partyForTest, participantIds, {

@@ -40,13 +40,19 @@ test('regression: dataRetentionCleanup does not delete Firestore analytics colle
 });
 
 test('dataRetentionCleanup snapshots gameMetrics before party deletes commit', () => {
-  assert.match(dataRetentionIndexSource, /snapshotGameMetricsBeforePartyDeletes/);
-  const snapshotIdx = dataRetentionIndexSource.indexOf('snapshotGameMetricsBeforePartyDeletes');
+  assert.match(dataRetentionIndexSource, /runRetentionMetricsSnapshotBeforeDeletes/);
+  const snapshotIdx = dataRetentionIndexSource.indexOf('runRetentionMetricsSnapshotBeforeDeletes');
   const endedCommitIdx = dataRetentionIndexSource.indexOf(
     "console.log(`✅ Deleted ${stats.deletedParties} ended parties past 30-day retention`);",
   );
   assert.ok(snapshotIdx > 0 && endedCommitIdx > snapshotIdx);
   assert.match(dataRetentionIndexSource, /metricsSnapshotFailures/);
+});
+
+test('dataRetentionCleanup isolates metrics config from party delete path', () => {
+  const metricsModuleSource = readFileSync(join(functionsDir, 'gameMetrics.js'), 'utf8');
+  assert.match(metricsModuleSource, /runRetentionMetricsSnapshotBeforeDeletes/);
+  assert.match(metricsModuleSource, /gameMetrics retention setup failed; continuing party deletes/);
 });
 
 test('dataRetentionCleanup never deletes gameMetrics documents', () => {

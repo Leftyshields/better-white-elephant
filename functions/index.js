@@ -38,8 +38,7 @@ import {
   notifyGiftSubmittersForPartyShipping,
 } from './notifyGiftSubmitterLogic.js';
 import {
-  getGameMetricsConfig,
-  snapshotGameMetricsBeforePartyDeletes,
+  runRetentionMetricsSnapshotBeforeDeletes,
 } from './gameMetrics.js';
 
 export { recordGameMetrics, gameMetricsSweep } from './gameMetrics.js';
@@ -293,6 +292,7 @@ export const dataRetentionCleanup = onSchedule(
   {
     schedule: 'every day 02:00', // Run daily at 2 AM UTC
     timeZone: 'UTC',
+    timeoutSeconds: 540,
   },
   async (event) => {
     console.log('🧹 Starting data retention cleanup...');
@@ -449,11 +449,9 @@ export const dataRetentionCleanup = onSchedule(
 
       const abandonedPartiesToDelete = [...staleAbandonedParties];
 
-      const metricsConfig = getGameMetricsConfig();
-      const preDeleteSnapshot = await snapshotGameMetricsBeforePartyDeletes(
+      const preDeleteSnapshot = await runRetentionMetricsSnapshotBeforeDeletes(
         db,
         [...endedPartiesToDelete, ...abandonedPartiesToDelete],
-        metricsConfig,
       );
       stats.metricsSnapshotFailures = preDeleteSnapshot.failures;
       if (preDeleteSnapshot.failures > 0) {
