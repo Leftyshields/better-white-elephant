@@ -23,6 +23,7 @@ vi.mock('../../utils/firebase.js', () => ({
 import {
   dispatchAnalyticsEvent,
   minutesVsScheduled,
+  resetErrorEventFloodGuardForTests,
   trackError,
   trackEvent,
   trackHostTakeover,
@@ -32,10 +33,8 @@ import {
   trackShare,
   trackStartGame,
 } from '../../utils/analytics.js';
-import {
-  installClientErrorReporting,
-  sanitizeErrorMessage,
-} from '../../utils/reportClientError.js';
+import { installClientErrorReporting } from '../../utils/reportClientError.js';
+import { sanitizeErrorMessage } from '../../utils/sanitizeErrorMessage.js';
 
 const { logEvent } = firebaseAnalyticsMocks;
 
@@ -43,6 +42,7 @@ describe('instrumentation telemetry', () => {
   beforeEach(() => {
     logEvent.mockReset();
     logEvent.mockImplementation(() => {});
+    resetErrorEventFloodGuardForTests();
     vi.stubGlobal('window', {
       location: { hostname: 'stealorreveal.com', pathname: '/party/p1', search: '', origin: 'https://stealorreveal.com' },
       gtag: vi.fn(),
@@ -129,17 +129,45 @@ describe('instrumentation telemetry', () => {
     );
   });
 
-  it('sanitizes error messages and tracks client errors', () => {
+  it('sanitizes emails, urls, and token-like strings', () => {
     expect(sanitizeErrorMessage('failed for user@example.com now')).toBe('failed for [email] now');
+    expect(sanitizeErrorMessage('load https://secret.example.com/path failed')).toBe('load [url] failed');
+    const token = 'a'.repeat(32);
+    expect(sanitizeErrorMessage(`bad token ${token} here`)).toBe('bad token [redacted] here');
+  });
+
+  it('tracks client errors and logs to the console', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     installClientErrorReporting();
     const errorHandler = window.addEventListener.mock.calls.find(([type]) => type === 'error')?.[1];
+    const rejectionHandler = window.addEventListener.mock.calls.find(
+      ([type]) => type === 'unhandledrejection',
+    )?.[1];
     expect(errorHandler).toBeTypeOf('function');
-    errorHandler({ message: 'boom@x.com', error: new Error('inner') });
+    const err = new Error('inner');
+    errorHandler({ message: 'boom@x.com', error: err });
+    expect(consoleError).toHaveBeenCalledWith('❌ Global error:', err);
+    rejectionHandler({ reason: 'rejected' });
+    expect(consoleError).toHaveBeenCalledWith('❌ Unhandled promise rejection:', 'rejected');
     expect(logEvent).toHaveBeenCalledWith(
       expect.anything(),
       'error',
       expect.objectContaining({ error_type: 'uncaught_error', location: 'window' }),
     );
+    consoleError.mockRestore();
+  });
+
+  it('caps error events per session and dedupes type:message', () => {
+    for (let i = 0; i < 12; i += 1) {
+      trackError('dup_type', `unique-${i}`, 'unit');
+    }
+    expect(logEvent).toHaveBeenCalledTimes(10);
+
+    resetErrorEventFloodGuardForTests();
+    logEvent.mockClear();
+    trackError('repeat', 'same msg', 'unit');
+    trackError('repeat', 'same msg', 'unit');
+    expect(logEvent).toHaveBeenCalledTimes(1);
   });
 
   it('does not throw when Firebase and gtag both fail during trackEvent', () => {
@@ -173,20 +201,24 @@ describe('instrumentation telemetry', () => {
     dispatchAnalyticsEvent('create_party', { party_id: 'party-a', has_title: true });
     expect(fetch).toHaveBeenCalledWith(
       'https://us.i.posthog.com/capture/',
-      expect.objectContaining({ method: 'POST', keepalive: true }),
+      expect.objectContaining({
+        method: 'POST',
+        keepalive: true,
+        headers: { 'Content-Type': 'text/plain' },
+      }),
     );
     const body = JSON.parse(fetch.mock.calls[0][1].body);
     expect(body.event).toBe('create_party');
     expect(body.api_key).toBe('phc_test_public_key');
   });
 
-  it('trackError strips email-like content', () => {
+  it('trackError reuses sanitizeErrorMessage for all paths', () => {
     logEvent.mockClear();
-    trackError('test', 'Problem for alice@corp.test', 'unit');
+    trackError('test', 'Problem for alice@corp.test at https://x.test/y', 'unit');
     expect(logEvent).toHaveBeenCalledWith(
       expect.anything(),
       'error',
-      expect.objectContaining({ error_message: 'Problem for [email]' }),
+      expect.objectContaining({ error_message: 'Problem for [email] at [url]' }),
     );
   });
 });

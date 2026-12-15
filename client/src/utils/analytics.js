@@ -18,6 +18,7 @@ import {
   captureInternalTrafficFlag,
   computeClientIsTest,
 } from './analyticsContext.js';
+import { sanitizeErrorMessage } from './sanitizeErrorMessage.js';
 
 // Initialize Google Analytics if ID is provided
 const GA_MEASUREMENT_ID = import.meta.env.VITE_GA_MEASUREMENT_ID;
@@ -346,7 +347,7 @@ function mirrorEventToPostHog(eventName, params) {
   try {
     fetch(`${posthogHost().replace(/\/$/, '')}/capture/`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'text/plain' },
       body,
       keepalive: true,
     }).catch(() => {});
@@ -839,6 +840,16 @@ export const trackFulfillment = (partyId, action) => {
   });
 };
 
+const ERROR_EVENT_SESSION_CAP = 10;
+let errorEventsSentThisSession = 0;
+const errorEventDedupeKeys = new Set();
+
+/** Reset flood-guard state (unit tests). */
+export function resetErrorEventFloodGuardForTests() {
+  errorEventsSentThisSession = 0;
+  errorEventDedupeKeys.clear();
+}
+
 /**
  * Track error
  * @param {string} errorType - Type of error
@@ -846,15 +857,21 @@ export const trackFulfillment = (partyId, action) => {
  * @param {string} location - Where error occurred
  */
 export const trackError = (errorType, errorMessage, location) => {
-  let message = errorMessage;
+  let message;
   try {
-    if (typeof message !== 'string') {
-      message = message == null ? 'unknown' : String(message);
-    }
-    message = message.replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '[email]').slice(0, 200);
+    message = sanitizeErrorMessage(errorMessage);
   } catch {
     message = 'unknown';
   }
+  const dedupeKey = `${errorType}:${message}`;
+  if (errorEventDedupeKeys.has(dedupeKey)) {
+    return;
+  }
+  if (errorEventsSentThisSession >= ERROR_EVENT_SESSION_CAP) {
+    return;
+  }
+  errorEventDedupeKeys.add(dedupeKey);
+  errorEventsSentThisSession += 1;
   trackEvent('error', {
     error_type: errorType,
     error_message: message,

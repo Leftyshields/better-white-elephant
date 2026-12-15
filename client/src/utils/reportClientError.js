@@ -3,32 +3,11 @@
  */
 import { trackError } from './analytics.js';
 
-const MAX_MESSAGE_LENGTH = 200;
-const EMAIL_RE = /[^\s@]+@[^\s@]+\.[^\s@]+/g;
-
-/** Strip common PII patterns and cap length for analytics. */
-export function sanitizeErrorMessage(input) {
-  if (input == null) return 'unknown';
-  let text = '';
-  if (typeof input === 'string') {
-    text = input;
-  } else if (input instanceof Error) {
-    text = input.message || input.name || 'Error';
-  } else {
-    try {
-      text = String(input);
-    } catch {
-      return 'unknown';
-    }
-  }
-  text = text.replace(EMAIL_RE, '[email]').replace(/\s+/g, ' ').trim();
-  if (!text) return 'unknown';
-  return text.length > MAX_MESSAGE_LENGTH ? `${text.slice(0, MAX_MESSAGE_LENGTH)}…` : text;
-}
+export { sanitizeErrorMessage } from './sanitizeErrorMessage.js';
 
 function safeTrack(type, message, location) {
   try {
-    trackError(type, sanitizeErrorMessage(message), location);
+    trackError(type, message, location);
   } catch {
     // Analytics must never surface to the app.
   }
@@ -44,11 +23,13 @@ export function installClientErrorReporting() {
   window.__sorClientErrorsInstalled = true;
 
   window.addEventListener('error', (event) => {
+    console.error('❌ Global error:', event.error);
     const message = event?.message || event?.error?.message || 'unknown';
     safeTrack('uncaught_error', message, 'window');
   });
 
   window.addEventListener('unhandledrejection', (event) => {
+    console.error('❌ Unhandled promise rejection:', event.reason);
     safeTrack('unhandled_rejection', event?.reason, 'window');
   });
 }
