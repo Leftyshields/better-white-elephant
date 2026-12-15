@@ -840,13 +840,16 @@ export const trackFulfillment = (partyId, action) => {
   });
 };
 
-const ERROR_EVENT_SESSION_CAP = 10;
-let errorEventsSentThisSession = 0;
+const EXPLICIT_ERROR_EVENT_CAP = 10;
+const WINDOW_ERROR_EVENT_CAP = 5;
+let explicitErrorEventsSent = 0;
+let windowErrorEventsSent = 0;
 const errorEventDedupeKeys = new Set();
 
 /** Reset flood-guard state (unit tests). */
 export function resetErrorEventFloodGuardForTests() {
-  errorEventsSentThisSession = 0;
+  explicitErrorEventsSent = 0;
+  windowErrorEventsSent = 0;
   errorEventDedupeKeys.clear();
 }
 
@@ -855,8 +858,9 @@ export function resetErrorEventFloodGuardForTests() {
  * @param {string} errorType - Type of error
  * @param {string} errorMessage - Error message
  * @param {string} location - Where error occurred
+ * @param {{ source?: 'window' | 'explicit' }} [options] - window = global listeners (smaller cap)
  */
-export const trackError = (errorType, errorMessage, location) => {
+export const trackError = (errorType, errorMessage, location, options = {}) => {
   let message;
   try {
     message = sanitizeErrorMessage(errorMessage);
@@ -867,11 +871,18 @@ export const trackError = (errorType, errorMessage, location) => {
   if (errorEventDedupeKeys.has(dedupeKey)) {
     return;
   }
-  if (errorEventsSentThisSession >= ERROR_EVENT_SESSION_CAP) {
+  const isWindow = options.source === 'window';
+  if (isWindow) {
+    if (windowErrorEventsSent >= WINDOW_ERROR_EVENT_CAP) {
+      return;
+    }
+    windowErrorEventsSent += 1;
+  } else if (explicitErrorEventsSent >= EXPLICIT_ERROR_EVENT_CAP) {
     return;
+  } else {
+    explicitErrorEventsSent += 1;
   }
   errorEventDedupeKeys.add(dedupeKey);
-  errorEventsSentThisSession += 1;
   trackEvent('error', {
     error_type: errorType,
     error_message: message,

@@ -5,9 +5,9 @@ import { trackError } from './analytics.js';
 
 export { sanitizeErrorMessage } from './sanitizeErrorMessage.js';
 
-function safeTrack(type, message, location) {
+function safeTrack(type, message, location, source = 'explicit') {
   try {
-    trackError(type, message, location);
+    trackError(type, message, location, { source });
   } catch {
     // Analytics must never surface to the app.
   }
@@ -25,12 +25,12 @@ export function installClientErrorReporting() {
   window.addEventListener('error', (event) => {
     console.error('❌ Global error:', event.error);
     const message = event?.message || event?.error?.message || 'unknown';
-    safeTrack('uncaught_error', message, 'window');
+    safeTrack('uncaught_error', message, 'window', 'window');
   });
 
   window.addEventListener('unhandledrejection', (event) => {
     console.error('❌ Unhandled promise rejection:', event.reason);
-    safeTrack('unhandled_rejection', event?.reason, 'window');
+    safeTrack('unhandled_rejection', event?.reason, 'window', 'window');
   });
 }
 

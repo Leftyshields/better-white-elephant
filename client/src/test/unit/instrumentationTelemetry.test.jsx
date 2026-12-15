@@ -136,6 +136,14 @@ describe('instrumentation telemetry', () => {
     expect(sanitizeErrorMessage(`bad token ${token} here`)).toBe('bad token [redacted] here');
   });
 
+  it('sanitizes a 100k-character string quickly', () => {
+    const huge = 'x'.repeat(100_000);
+    const start = performance.now();
+    const out = sanitizeErrorMessage(huge);
+    expect(performance.now() - start).toBeLessThan(100);
+    expect(out.length).toBeLessThanOrEqual(201);
+  });
+
   it('tracks client errors and logs to the console', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     installClientErrorReporting();
@@ -157,7 +165,7 @@ describe('instrumentation telemetry', () => {
     consoleError.mockRestore();
   });
 
-  it('caps error events per session and dedupes type:message', () => {
+  it('caps explicit error events per session and dedupes type:message', () => {
     for (let i = 0; i < 12; i += 1) {
       trackError('dup_type', `unique-${i}`, 'unit');
     }
@@ -168,6 +176,21 @@ describe('instrumentation telemetry', () => {
     trackError('repeat', 'same msg', 'unit');
     trackError('repeat', 'same msg', 'unit');
     expect(logEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('window errors use a separate smaller cap so explicit failures still fire', () => {
+    for (let i = 0; i < 8; i += 1) {
+      trackError('uncaught_error', `noise-${i}`, 'window', { source: 'window' });
+    }
+    expect(logEvent).toHaveBeenCalledTimes(5);
+    logEvent.mockClear();
+    trackError('start_game_failed', 'Server said no', 'PartyLobby');
+    expect(logEvent).toHaveBeenCalledTimes(1);
+    expect(logEvent).toHaveBeenCalledWith(
+      expect.anything(),
+      'error',
+      expect.objectContaining({ error_type: 'start_game_failed' }),
+    );
   });
 
   it('does not throw when Firebase and gtag both fail during trackEvent', () => {
