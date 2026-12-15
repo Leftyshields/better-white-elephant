@@ -22,7 +22,7 @@ const FOCUS_RING =
 const COPY_ICON_BTN =
   `inline-flex items-center justify-center h-9 w-9 shrink-0 rounded-md text-lg leading-none text-white hover:bg-white/10 disabled:opacity-50 ${FOCUS_RING}`;
 
-export function PartySetupInviteShare({ invite, loadFailed, link }) {
+export function PartySetupInviteShare({ partyId, invite, loadFailed, link }) {
   const introId = useId();
   const {
     codeCopied,
@@ -33,7 +33,7 @@ export function PartySetupInviteShare({ invite, loadFailed, link }) {
     linkFieldRef,
     copyCode,
     copyLink,
-  } = useShareClipboard();
+  } = useShareClipboard({ partyId });
 
   const formatted = invite ? formatPartyCode(invite.code) : '';
 

@@ -12,6 +12,7 @@ import {
 } from '../../../server/shared/host-takeover.mjs';
 import { GAME_USER_COPY } from '../utils/gameUserCopy.js';
 import { HOST_TAKEOVER_COPY as COPY, fillCopy } from '../utils/hostTakeoverCopy.js';
+import { trackHostTakeover, trackHostTakeoverAvailable } from '../utils/analytics.js';
 
 /** Taps this soon after the button appears or its label changes are ignored (accidental-tap guard). */
 const LABEL_SETTLE_MS = 400;
@@ -28,6 +29,7 @@ export function HostTakeoverSlot({ socket, partyId, gameState, playerId, playerN
   const [clientNow, setClientNow] = useState(() => Date.now());
   const [busyKey, setBusyKey] = useState(null);
   const labelShownAtRef = useRef(0);
+  const takeoverAvailableLoggedRef = useRef(null);
 
   useEffect(() => {
     const id = setInterval(() => setClientNow(Date.now()), 1000);
@@ -52,6 +54,14 @@ export function HostTakeoverSlot({ socket, partyId, gameState, playerId, playerN
     labelShownAtRef.current = Date.now();
   }, [visibleLabel]);
 
+  useEffect(() => {
+    if (!timing.usable || !partyId) return;
+    const logKey = `${turnKey}:${playerId}`;
+    if (takeoverAvailableLoggedRef.current === logKey) return;
+    takeoverAvailableLoggedRef.current = logKey;
+    trackHostTakeoverAvailable(partyId, action);
+  }, [timing.usable, partyId, turnKey, playerId, action]);
+
   // Names come from the roster (G2); while one is unresolved, hold the control back.
   if (!playerName || !timing.showSlot) return null;
 
@@ -67,7 +77,11 @@ export function HostTakeoverSlot({ socket, partyId, gameState, playerId, playerN
           return;
         }
         // Success shows no toast: the turn line and the new Live Feed line are the feedback.
-        if (!result?.ok) onNotice?.(noticeForCode(result?.code, playerName));
+        if (result?.ok) {
+          trackHostTakeover(partyId, action);
+        } else {
+          onNotice?.(noticeForCode(result?.code, playerName));
+        }
       });
   };
 

@@ -39,7 +39,7 @@ export function PartyShareModal({ isOpen, onClose, partyId, isGoogleHost, share 
     copyCode,
     copyLink,
     resetCopyState,
-  } = useShareClipboard();
+  } = useShareClipboard({ partyId });
   const [rotateConfirming, setRotateConfirming] = useState(false);
   const [rotateFailed, setRotateFailed] = useState(false);
   const [rotateDone, setRotateDone] = useState(false);

@@ -14,7 +14,15 @@ import { scrapeGiftUrl, apiRequest } from '../utils/api.js';
 import { postSendPartyInvite } from '../utils/sendPartyInvite.js';
 import { PartyManagement } from './PartyManagement.jsx';
 import { GiftCard } from './GiftCard.jsx';
-import { trackSubmitGift, trackStartGame, trackInviteSent, trackParticipantJoin, trackError, trackGameAbandoned } from '../utils/analytics.js';
+import {
+  trackSubmitGift,
+  trackStartGame,
+  trackInviteSent,
+  trackParticipantJoin,
+  trackError,
+  trackGameAbandoned,
+  minutesVsScheduled,
+} from '../utils/analytics.js';
 import { SimulationControls } from './dev/SimulationControls.jsx';
 import { useGameSocket } from '../hooks/useGameSocket.js';
 import {
@@ -325,7 +333,11 @@ export function PartyLobby({ partyId, onStartGame }) {
         const giftRef = doc(collection(db, 'gifts'));
         const batch = writeBatch(db);
         batch.set(giftRef, giftData);
-        batch.update(participantRef, { ...seatGiftLink(giftRef.id), updatedAt: new Date() });
+        batch.update(participantRef, {
+          ...seatGiftLink(giftRef.id),
+          giftAddedAt: new Date(),
+          updatedAt: new Date(),
+        });
         await batch.commit();
         console.log('Gift created successfully with ID:', giftRef.id);
       }
@@ -408,9 +420,16 @@ export function PartyLobby({ partyId, onStartGame }) {
       }
 
       if (data.success) {
-        // Track game start with participant count
         const participantCount = goingParticipants.length;
-        trackStartGame(partyId, participantCount);
+        const goingSeats = (participants || []).filter((p) => p.status === 'GOING');
+        const seatCount = goingSeats.length;
+        const seatsWithoutGift = goingSeats.filter((p) => p.hasGift !== true).length;
+        const scheduledDelta = minutesVsScheduled(party?.date);
+        trackStartGame(partyId, participantCount, {
+          seatCount,
+          seatsWithoutGift,
+          minutesVsScheduled: scheduledDelta == null ? undefined : scheduledDelta,
+        });
         onStartGame();
       } else {
         const errorMsg = data.error || START_GAME_GENERIC_ERROR;
@@ -446,10 +465,12 @@ export function PartyLobby({ partyId, onStartGame }) {
       const data = await response.json();
 
       if (response.ok) {
+        trackInviteSent(partyId, 'email', true);
         alert('Invite sent successfully!');
         setShowInviteModal(false);
         setInviteEmail('');
       } else {
+        trackInviteSent(partyId, 'email', false);
         // Show more helpful error messages
         let errorMsg = data.error || 'Unknown error';
         if (data.message) {
@@ -467,6 +488,7 @@ export function PartyLobby({ partyId, onStartGame }) {
       }
     } catch (error) {
       console.error('Error sending invite:', error);
+      trackInviteSent(partyId, 'email', false);
       alert("We couldn't send that invite. Share the party link instead, or try the email again in a few minutes.");
     }
   };
@@ -508,6 +530,7 @@ export function PartyLobby({ partyId, onStartGame }) {
         });
 
         if (emailResponse.ok) {
+          trackInviteSent(partyId, 'email', true);
           // Update invite status to show email was sent
           await updateDoc(
             doc(db, 'parties', partyId, 'pendingInvites', inviteId),
@@ -519,6 +542,7 @@ export function PartyLobby({ partyId, onStartGame }) {
           );
           console.log(`✅ Invite email sent to ${emailLower}`);
         } else {
+          trackInviteSent(partyId, 'email', false);
           // Mark that email failed but person was added
           await updateDoc(
             doc(db, 'parties', partyId, 'pendingInvites', inviteId),
@@ -530,6 +554,7 @@ export function PartyLobby({ partyId, onStartGame }) {
           console.warn(`⚠️ Email sending failed for ${emailLower}, but person was added`);
         }
       } catch (emailError) {
+        trackInviteSent(partyId, 'email', false);
         // Mark email as failed but person was still added
         try {
           await updateDoc(
@@ -904,6 +929,7 @@ export function PartyLobby({ partyId, onStartGame }) {
                       )}
 
                       <PartySetupInviteShare
+                        partyId={partyId}
                         invite={shareInvite.invite}
                         loadFailed={shareInvite.loadFailed}
                         link={shareInvite.link}
@@ -1045,12 +1071,14 @@ export function PartyLobby({ partyId, onStartGame }) {
                                         const data = await response.json();
                                         
                                         if (response.ok) {
+                                          trackInviteSent(partyId, 'email', true);
                                           await updateDoc(
                                             doc(db, 'parties', partyId, 'pendingInvites', invite.id),
                                             { status: 'SENT', sentAt: new Date(), emailFailed: false, updatedAt: new Date() }
                                           );
                                           alert('Invite sent successfully!');
                                         } else {
+                                          trackInviteSent(partyId, 'email', false);
                                           // Show detailed error message
                                           let errorMsg = data.message || data.error || 'Failed to send invite';
                                           
@@ -1071,6 +1099,7 @@ export function PartyLobby({ partyId, onStartGame }) {
                                         }
                                       } catch (error) {
                                         console.error('Error resending invite:', error);
+                                        trackInviteSent(partyId, 'email', false);
                                         alert(`Failed to send invite: ${error.message}. They can still use the share link.`);
                                         try {
                                           await updateDoc(
@@ -1343,7 +1372,11 @@ export function PartyLobby({ partyId, onStartGame }) {
                                         const giftRef = doc(collection(db, 'gifts'));
                                         const batch = writeBatch(db);
                                         batch.set(giftRef, giftData);
-                                        batch.update(participantRef, { ...seatGiftLink(giftRef.id), updatedAt: new Date() });
+                                        batch.update(participantRef, {
+          ...seatGiftLink(giftRef.id),
+          giftAddedAt: new Date(),
+          updatedAt: new Date(),
+        });
                                         await batch.commit();
                                       }
 

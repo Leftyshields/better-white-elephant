@@ -7,15 +7,9 @@ import { HelmetProvider } from 'react-helmet-async';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App.jsx';
 import './index.css';
+import { installClientErrorReporting } from './utils/reportClientError.js';
 
-// Global error handlers to catch crashes
-window.addEventListener('error', (event) => {
-  console.error('❌ Global error:', event.error);
-});
-
-window.addEventListener('unhandledrejection', (event) => {
-  console.error('❌ Unhandled promise rejection:', event.reason);
-});
+installClientErrorReporting();
 
 // Create TanStack Query client
 const queryClient = new QueryClient({

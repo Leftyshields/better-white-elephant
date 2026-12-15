@@ -202,7 +202,13 @@ describe('G26: seat hasGift is tied to a real gift', () => {
       partyId: PARTY, submitterId: OTHER, url: 'https://example.com/x', title: 'X', image: null, price: null,
       isFrozen: false, winnerId: null, createdAt: now, updatedAt: now,
     });
-    batch.update(seatRef(db, OTHER), { hasGift: true, giftId: NEW_GIFT, ready: true, updatedAt: now });
+    batch.update(seatRef(db, OTHER), {
+      hasGift: true,
+      giftId: NEW_GIFT,
+      giftAddedAt: now,
+      ready: true,
+      updatedAt: now,
+    });
     await assertSucceeds(batch.commit());
   });
 
