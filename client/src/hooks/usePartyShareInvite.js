@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { postPartyCode } from '../utils/api.js';
 import { buildPartyShareLink } from '../utils/partyInvite.js';
 import { copyText, selectVisibleText } from '../utils/copyText.js';
+import { trackShare } from '../utils/analytics.js';
 
 export const SHARE_COPIED_MS = 2000;
 
@@ -52,7 +53,7 @@ export function usePartyShareInvite({ partyId, enabled = true } = {}) {
 }
 
 /** Per-surface copy state so the modal and the inline block do not share refs. */
-export function useShareClipboard() {
+export function useShareClipboard({ partyId } = {}) {
   const [codeCopied, setCodeCopied] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
   const [codeCopyFailed, setCodeCopyFailed] = useState(false);
@@ -87,6 +88,7 @@ export function useShareClipboard() {
       setCodeCopyFailed(false);
       setCodeCopied(true);
       codeTimerRef.current = setTimeout(() => setCodeCopied(false), SHARE_COPIED_MS);
+      if (partyId) trackShare(partyId, 'copy_code');
     } else {
       setCodeCopied(false);
       selectVisibleText(codeTextRef.current);
@@ -102,6 +104,7 @@ export function useShareClipboard() {
       setLinkCopyFailed(false);
       setLinkCopied(true);
       linkTimerRef.current = setTimeout(() => setLinkCopied(false), SHARE_COPIED_MS);
+      if (partyId) trackShare(partyId, 'copy_link');
     } else {
       setLinkCopied(false);
       selectVisibleText(linkFieldRef.current);

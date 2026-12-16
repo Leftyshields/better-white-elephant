@@ -18,10 +18,28 @@ import {
   captureInternalTrafficFlag,
   computeClientIsTest,
 } from './analyticsContext.js';
+import { sanitizeErrorMessage } from './sanitizeErrorMessage.js';
 
 // Initialize Google Analytics if ID is provided
 const GA_MEASUREMENT_ID = import.meta.env.VITE_GA_MEASUREMENT_ID;
 const FIREBASE_MEASUREMENT_ID = import.meta.env.VITE_FIREBASE_MEASUREMENT_ID;
+function posthogProjectKey() {
+  return import.meta.env.VITE_POSTHOG_KEY;
+}
+
+function posthogHost() {
+  return import.meta.env.VITE_POSTHOG_HOST || 'https://us.i.posthog.com';
+}
+
+/** Game funnel events mirrored to PostHog when VITE_POSTHOG_KEY is set (otherwise no-op). */
+const POSTHOG_MIRROR_EVENTS = new Set([
+  'create_party',
+  'participant_join',
+  'submit_gift',
+  'start_game',
+  'game_action',
+  'game_complete',
+]);
 
 /** Campaign and click IDs kept on page_location for GA4 attribution (hash and other query params are dropped). */
 const ANALYTICS_PAGE_LOCATION_QUERY_KEYS = new Set([
@@ -295,7 +313,50 @@ function shouldSendEventViaGtag(sentFirebase) {
   return true;
 }
 
-function dispatchAnalyticsEvent(eventName, params) {
+function posthogDistinctId() {
+  if (typeof window === 'undefined') return null;
+  const key = 'sor_ph_distinct_id';
+  try {
+    let id = window.localStorage?.getItem(key);
+    if (!id) {
+      id =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `anon-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      window.localStorage?.setItem(key, id);
+    }
+    return id;
+  } catch {
+    return null;
+  }
+}
+
+function mirrorEventToPostHog(eventName, params) {
+  const posthogKey = posthogProjectKey();
+  if (!POSTHOG_MIRROR_EVENTS.has(eventName) || !posthogKey || typeof fetch === 'undefined') {
+    return;
+  }
+  const distinctId = posthogDistinctId();
+  if (!distinctId) return;
+  const body = JSON.stringify({
+    api_key: posthogKey,
+    event: eventName,
+    properties: { ...params, distinct_id: distinctId, $lib: 'sor-web' },
+    distinct_id: distinctId,
+  });
+  try {
+    fetch(`${posthogHost().replace(/\/$/, '')}/capture/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body,
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // PostHog must never affect the app.
+  }
+}
+
+export function dispatchAnalyticsEvent(eventName, params) {
   let sentFirebase = false;
   if (analytics) {
     try {
@@ -312,6 +373,12 @@ function dispatchAnalyticsEvent(eventName, params) {
     } catch (error) {
       console.error('Google Analytics error:', error);
     }
+  }
+
+  try {
+    mirrorEventToPostHog(eventName, params);
+  } catch {
+    // PostHog must never affect the app.
   }
 }
 
@@ -399,6 +466,10 @@ const ALLOWED_EVENT_PARAM_KEYS = new Set([
   'total_actions',
   'total_reactions',
   'traffic_type',
+  'minutes_vs_scheduled',
+  'seat_count',
+  'seats_without_gift',
+  'takeover_action',
 ]);
 
 function allowlistEventParams(eventParams) {
@@ -434,6 +505,9 @@ function eventParamsNeedGameContext(eventName, eventParams) {
     'gift_scrape',
     'reaction',
     'fulfillment',
+    'participant_left',
+    'host_takeover_available',
+    'host_takeover',
   ]);
   return partyScoped.has(eventName);
 }
@@ -558,16 +632,43 @@ export const trackSubmitGift = (partyId) => {
 };
 
 /**
+ * Minutes from scheduled party date to start (negative = early, positive = late). Null if no date.
+ * @param {Date | string | number | { toDate?: () => Date } | null | undefined} scheduled
+ * @param {number} [nowMs]
+ */
+export function minutesVsScheduled(scheduled, nowMs = Date.now()) {
+  if (scheduled == null) return null;
+  let ms = null;
+  if (typeof scheduled === 'number') ms = scheduled;
+  else if (typeof scheduled === 'string') ms = Date.parse(scheduled);
+  else if (scheduled instanceof Date) ms = scheduled.getTime();
+  else if (typeof scheduled.toDate === 'function') {
+    try {
+      ms = scheduled.toDate().getTime();
+    } catch {
+      ms = null;
+    }
+  }
+  if (!Number.isFinite(ms)) return null;
+  return Math.round((nowMs - ms) / 60000);
+}
+
+/**
  * Track game start
  * @param {string} partyId - Party ID
- * @param {number} participantCount - Number of participants
+ * @param {number} participantCount - Committed guest count (excludes empty invite-link seats)
+ * @param {{ seatCount?: number, seatsWithoutGift?: number, minutesVsScheduled?: number | null }} [metrics]
  */
-export const trackStartGame = (partyId, participantCount) => {
-  trackEvent('start_game', {
+export const trackStartGame = (partyId, participantCount, metrics = {}) => {
+  const payload = {
     party_id: partyId,
     participant_count: participantCount,
     game_status: 'started',
-  });
+  };
+  if (metrics.seatCount != null) payload.seat_count = metrics.seatCount;
+  if (metrics.seatsWithoutGift != null) payload.seats_without_gift = metrics.seatsWithoutGift;
+  if (metrics.minutesVsScheduled != null) payload.minutes_vs_scheduled = metrics.minutesVsScheduled;
+  trackEvent('start_game', payload);
 };
 
 /**
@@ -692,6 +793,27 @@ export const trackShare = (partyId, method) => {
   });
 };
 
+export const trackParticipantLeft = (partyId, method) => {
+  trackEvent('participant_left', {
+    party_id: partyId,
+    method,
+  });
+};
+
+export const trackHostTakeoverAvailable = (partyId, takeoverAction) => {
+  trackEvent('host_takeover_available', {
+    party_id: partyId,
+    takeover_action: takeoverAction,
+  });
+};
+
+export const trackHostTakeover = (partyId, takeoverAction) => {
+  trackEvent('host_takeover', {
+    party_id: partyId,
+    takeover_action: takeoverAction,
+  });
+};
+
 /**
  * Track reaction/emoji usage
  * @param {string} partyId - Party ID
@@ -718,16 +840,52 @@ export const trackFulfillment = (partyId, action) => {
   });
 };
 
+const EXPLICIT_ERROR_EVENT_CAP = 10;
+const WINDOW_ERROR_EVENT_CAP = 5;
+let explicitErrorEventsSent = 0;
+let windowErrorEventsSent = 0;
+const errorEventDedupeKeys = new Set();
+
+/** Reset flood-guard state (unit tests). */
+export function resetErrorEventFloodGuardForTests() {
+  explicitErrorEventsSent = 0;
+  windowErrorEventsSent = 0;
+  errorEventDedupeKeys.clear();
+}
+
 /**
  * Track error
  * @param {string} errorType - Type of error
  * @param {string} errorMessage - Error message
  * @param {string} location - Where error occurred
+ * @param {{ source?: 'window' | 'explicit' }} [options] - window = global listeners (smaller cap)
  */
-export const trackError = (errorType, errorMessage, location) => {
+export const trackError = (errorType, errorMessage, location, options = {}) => {
+  let message;
+  try {
+    message = sanitizeErrorMessage(errorMessage);
+  } catch {
+    message = 'unknown';
+  }
+  const dedupeKey = `${errorType}:${message}`;
+  if (errorEventDedupeKeys.has(dedupeKey)) {
+    return;
+  }
+  const isWindow = options.source === 'window';
+  if (isWindow) {
+    if (windowErrorEventsSent >= WINDOW_ERROR_EVENT_CAP) {
+      return;
+    }
+    windowErrorEventsSent += 1;
+  } else if (explicitErrorEventsSent >= EXPLICIT_ERROR_EVENT_CAP) {
+    return;
+  } else {
+    explicitErrorEventsSent += 1;
+  }
+  errorEventDedupeKeys.add(dedupeKey);
   trackEvent('error', {
     error_type: errorType,
-    error_message: errorMessage,
+    error_message: message,
     location: location,
   });
 };

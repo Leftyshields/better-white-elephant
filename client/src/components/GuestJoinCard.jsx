@@ -511,12 +511,16 @@ export function GuestJoinCard({
     const giftRef = doc(db, 'gifts', giftId);
     if (newGift) batch.set(giftRef, newGift);
     else batch.update(giftRef, { ...fields, updatedAt: new Date() });
-    batch.update(doc(db, 'parties', partyId, 'participants', user.uid), {
+    const seatUpdate = {
       ...seat,
       ...seatGiftLink(giftId),
       ready: true,
       updatedAt: new Date(),
-    });
+    };
+    if (newGift) {
+      seatUpdate.giftAddedAt = new Date();
+    }
+    batch.update(doc(db, 'parties', partyId, 'participants', user.uid), seatUpdate);
     await batch.commit();
     return giftId;
   };

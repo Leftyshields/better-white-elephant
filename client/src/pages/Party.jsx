@@ -15,6 +15,7 @@ import { INVITE_SEO } from '../utils/landingMarketingCopy.js';
 import { hostFirstNameFromParty } from '../components/PartyInviteLanding.jsx';
 import { lateVisitorState } from '../utils/lateInvite.js';
 import { stripInviteTokenFromAddressBar } from '../utils/partyInvite.js';
+import { useParticipantLeaveTelemetry } from '../hooks/useParticipantLeaveTelemetry.js';
 
 function Spinner({ label }) {
   return (
@@ -67,6 +68,8 @@ export function Party() {
   const confirmedSeated = isParticipant
     ? ownSeat.hasPendingWrites !== true
     : fetchedSeatStatus === 'seated';
+  useParticipantLeaveTelemetry(partyId, confirmedSeated);
+
   useEffect(() => {
     if (!confirmedSeated) return undefined;
     stripInviteTokenFromAddressBar();

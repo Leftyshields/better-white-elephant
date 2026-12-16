@@ -44,6 +44,8 @@ vi.mock('../../components/dev/SimulationControls.jsx', () => ({
   SimulationControls: () => null,
 }));
 
+const trackShareMock = vi.fn();
+
 vi.mock('../../utils/analytics.js', () => ({
   trackSubmitGift: vi.fn(),
   trackStartGame: vi.fn(),
@@ -51,6 +53,7 @@ vi.mock('../../utils/analytics.js', () => ({
   trackParticipantJoin: vi.fn(),
   trackError: vi.fn(),
   trackGameAbandoned: vi.fn(),
+  trackShare: (...args) => trackShareMock(...args),
 }));
 
 vi.mock('../../utils/api.js', () => ({
@@ -211,12 +214,14 @@ describe('PartyLobby setup invite share', () => {
 
 describe('PartySetupInviteShare copy actions', () => {
   beforeEach(() => {
+    trackShareMock.mockClear();
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
   });
 
   it('copies the link and the code, announcing each on a polite live region', async () => {
     render(
       <PartySetupInviteShare
+        partyId={PARTY_ID}
         invite={SHARE}
         loadFailed={false}
         link={buildPartyShareLink(window.location.origin, PARTY_ID, SHARE.token)}
@@ -235,6 +240,8 @@ describe('PartySetupInviteShare copy actions', () => {
     const codeBtn = screen.getByRole('button', { name: PARTY_INVITE_COPY['host.share.code.copy_name'] });
     expect(codeBtn.querySelector('svg')).toBeInTheDocument();
     expect(screen.getByText(PARTY_INVITE_COPY['host.share.code.copy_status'])).toHaveAttribute('aria-live', 'polite');
+    expect(trackShareMock).toHaveBeenCalledWith(PARTY_ID, 'copy_link');
+    expect(trackShareMock).toHaveBeenCalledWith(PARTY_ID, 'copy_code');
   });
 
   it('Copied! reverts after 2 seconds', async () => {
@@ -242,6 +249,7 @@ describe('PartySetupInviteShare copy actions', () => {
     try {
       render(
         <PartySetupInviteShare
+          partyId={PARTY_ID}
           invite={SHARE}
           loadFailed={false}
           link={buildPartyShareLink(window.location.origin, PARTY_ID, SHARE.token)}
@@ -266,6 +274,7 @@ describe('PartySetupInviteShare copy actions', () => {
     try {
       render(
         <PartySetupInviteShare
+          partyId={PARTY_ID}
           invite={SHARE}
           loadFailed={false}
           link={buildPartyShareLink(window.location.origin, PARTY_ID, SHARE.token)}
