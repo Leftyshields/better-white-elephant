@@ -19,6 +19,7 @@ import {
   trackStartGame,
   trackInviteSent,
   trackParticipantJoin,
+  trackParticipantRemovedPregame,
   trackError,
   trackGameAbandoned,
   minutesVsScheduled,
@@ -47,6 +48,7 @@ import {
   participantNeedsBatchName,
 } from '../utils/seatDisplayName.js';
 import { GAME_USER_COPY } from '../utils/gameUserCopy.js';
+import { isValidPublicHostDisplayName } from '../../../server/lib/display-names.js';
 import { PlayerName } from './PlayerName.jsx';
 import { userSignedInWithGoogle } from '../utils/partyInviteCopy.js';
 import { usePartyShareInvite } from '../hooks/usePartyShareInvite.js';
@@ -429,6 +431,7 @@ export function PartyLobby({ partyId, onStartGame }) {
           seatCount,
           seatsWithoutGift,
           minutesVsScheduled: scheduledDelta == null ? undefined : scheduledDelta,
+          priceLimit: party?.config?.priceLimit,
         });
         onStartGame();
       } else {
@@ -619,16 +622,32 @@ export function PartyLobby({ partyId, onStartGame }) {
     setRemovingPerson(true);
     try {
       if (removeTarget.type === 'participant') {
-        await removeParticipantSeat(db, party, removeTarget.id);
+        const removedId = removeTarget.id;
+        const removedParticipant = participants.find((p) => p.id === removedId);
+        const hadGiftBeforeRemoval =
+          removedParticipant?.hasGift === true ||
+          gifts.some((gift) => gift.submitterId === removedId);
+        const hadDisplayName = isValidPublicHostDisplayName(removedParticipant?.displayName);
+        await removeParticipantSeat(db, party, removedId);
         const giftsSnapshot = await getDocs(
           query(
             collection(db, 'gifts'),
             where('partyId', '==', partyId),
-            where('submitterId', '==', removeTarget.id)
+            where('submitterId', '==', removedId)
           )
         );
         for (const giftDoc of giftsSnapshot.docs) {
           await deleteDoc(doc(db, 'gifts', giftDoc.id));
+        }
+        if (party?.status === 'LOBBY') {
+          try {
+            trackParticipantRemovedPregame(partyId, {
+              hadDisplayName,
+              hadGift: hadGiftBeforeRemoval,
+            });
+          } catch (analyticsError) {
+            console.error('Pregame removal analytics failed:', analyticsError);
+          }
         }
       } else {
         await deleteDoc(doc(db, 'parties', partyId, 'pendingInvites', removeTarget.id));

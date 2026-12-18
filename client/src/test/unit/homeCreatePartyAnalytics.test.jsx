@@ -156,6 +156,13 @@ describe('Home create party when localStorage throws', () => {
       expect(navigate).toHaveBeenCalledWith('/party/new-party-id');
     });
 
+    const partyPayload = createPartyWithInviteToken.mock.calls[0][2];
+    expect(partyPayload.config).toMatchObject({
+      maxSteals: 3,
+      returnToStart: false,
+      priceLimit: null,
+    });
+
     expect(window.alert).not.toHaveBeenCalledWith(expect.stringContaining('Failed to create party'));
     expect(screen.queryByPlaceholderText(SIGNED_IN_COPY.partyPlaceholder)).toBeNull();
   });

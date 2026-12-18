@@ -29,6 +29,8 @@ import {
   trackGameComplete,
   trackPageView,
   trackParticipantJoin,
+  trackParticipantRemovedPregame,
+  normalizeAnalyticsPriceLimit,
   resetAnalyticsPageViewState,
   syncAnalyticsPageContext,
   notifyFirebaseAnalyticsSupport,
@@ -187,6 +189,71 @@ describe('trackCreateParty and organizer property', () => {
         is_test: 'false',
       }),
     );
+  });
+
+  it('normalizeAnalyticsPriceLimit omits null, empty, NaN, and non-positive values', () => {
+    expect(normalizeAnalyticsPriceLimit(null)).toBeUndefined();
+    expect(normalizeAnalyticsPriceLimit('')).toBeUndefined();
+    expect(normalizeAnalyticsPriceLimit('not-a-number')).toBeUndefined();
+    expect(normalizeAnalyticsPriceLimit(0)).toBeUndefined();
+    expect(normalizeAnalyticsPriceLimit(-5)).toBeUndefined();
+    expect(normalizeAnalyticsPriceLimit('25.5')).toBe(25.5);
+    expect(normalizeAnalyticsPriceLimit(40)).toBe(40);
+  });
+
+  it('create_party and start_game include price_limit only when set to a positive number', () => {
+    logEvent.mockClear();
+    trackCreateParty({ party_id: 'p1', title: 'Holiday', date: '' });
+    const createWithoutLimit = logEvent.mock.calls.find((call) => call[1] === 'create_party')?.[2];
+    expect(createWithoutLimit).not.toHaveProperty('price_limit');
+
+    logEvent.mockClear();
+    trackCreateParty({ party_id: 'p2', title: 'Holiday', date: '', priceLimit: 50 });
+    expect(logEvent.mock.calls.find((call) => call[1] === 'create_party')?.[2]).toEqual(
+      expect.objectContaining({ party_id: 'p2', price_limit: 50 }),
+    );
+
+    logEvent.mockClear();
+    trackStartGame('p3', 3, { priceLimit: null });
+    expect(logEvent.mock.calls.find((call) => call[1] === 'start_game')?.[2]).not.toHaveProperty(
+      'price_limit',
+    );
+
+    logEvent.mockClear();
+    trackStartGame('p4', 3, { priceLimit: 75 });
+    expect(logEvent.mock.calls.find((call) => call[1] === 'start_game')?.[2]).toEqual(
+      expect.objectContaining({ party_id: 'p4', price_limit: 75 }),
+    );
+  });
+
+  it('participant_removed_pregame sends lobby stage booleans without PII keys', () => {
+    trackParticipantRemovedPregame('party-lobby', {
+      hadDisplayName: true,
+      hadGift: false,
+    });
+    const params = logEvent.mock.calls.find((call) => call[1] === 'participant_removed_pregame')?.[2];
+    expect(params).toEqual(
+      expect.objectContaining({
+        party_id: 'party-lobby',
+        stage: 'lobby',
+        had_display_name: true,
+        had_gift: false,
+      }),
+    );
+    expect(params).not.toHaveProperty('displayName');
+    expect(params).not.toHaveProperty('display_name');
+    expect(params).not.toHaveProperty('email');
+    expect(params).not.toHaveProperty('user_id');
+    expect(params).not.toHaveProperty('participant_id');
+  });
+
+  it('trackParticipantRemovedPregame swallows trackEvent failures', () => {
+    logEvent.mockImplementationOnce(() => {
+      throw new Error('analytics down');
+    });
+    expect(() =>
+      trackParticipantRemovedPregame('party-x', { hadDisplayName: false, hadGift: true }),
+    ).not.toThrow();
   });
 
   it('default event parameters include environment and is_test on production host', () => {

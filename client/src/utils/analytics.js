@@ -446,6 +446,8 @@ const ALLOWED_EVENT_PARAM_KEYS = new Set([
   'feature_name',
   'game_status',
   'gift_id',
+  'had_display_name',
+  'had_gift',
   'has_date',
   'has_title',
   'invite_method',
@@ -460,6 +462,8 @@ const ALLOWED_EVENT_PARAM_KEYS = new Set([
   'participant_count',
   'party_id',
   'phase',
+  'price_limit',
+  'stage',
   'reaction_type',
   'steal_count',
   'success',
@@ -506,6 +510,7 @@ function eventParamsNeedGameContext(eventName, eventParams) {
     'reaction',
     'fulfillment',
     'participant_left',
+    'participant_removed_pregame',
     'host_takeover_available',
     'host_takeover',
   ]);
@@ -602,8 +607,29 @@ export const trackLogin = (method) => {
 };
 
 /**
+ * Sanitize a party money limit for analytics (omit invalid, zero, or unset values).
+ * @param {unknown} value
+ * @returns {number | undefined}
+ */
+export function normalizeAnalyticsPriceLimit(value) {
+  if (value == null || value === '') {
+    return undefined;
+  }
+  const n = typeof value === 'number' ? value : parseFloat(String(value));
+  if (!Number.isFinite(n) || n <= 0) {
+    return undefined;
+  }
+  return n;
+}
+
+function priceLimitEventField(value) {
+  const normalized = normalizeAnalyticsPriceLimit(value);
+  return normalized == null ? {} : { price_limit: normalized };
+}
+
+/**
  * Track party creation
- * @param {object} partyData - Party data (party_id, title, date)
+ * @param {object} partyData - Party data (party_id, title, date, price_limit / priceLimit optional)
  */
 export const trackCreateParty = (partyData) => {
   try {
@@ -615,6 +641,7 @@ export const trackCreateParty = (partyData) => {
       has_title: !!partyData.title,
       has_date: !!partyData.date,
       is_test: computeClientIsTest({ title: partyData.title }),
+      ...priceLimitEventField(partyData.price_limit ?? partyData.priceLimit),
     });
   } catch (error) {
     console.error('Analytics trackCreateParty error:', error);
@@ -664,6 +691,7 @@ export const trackStartGame = (partyId, participantCount, metrics = {}) => {
     party_id: partyId,
     participant_count: participantCount,
     game_status: 'started',
+    ...priceLimitEventField(metrics.priceLimit ?? metrics.price_limit),
   };
   if (metrics.seatCount != null) payload.seat_count = metrics.seatCount;
   if (metrics.seatsWithoutGift != null) payload.seats_without_gift = metrics.seatsWithoutGift;
@@ -798,6 +826,24 @@ export const trackParticipantLeft = (partyId, method) => {
     party_id: partyId,
     method,
   });
+};
+
+/**
+ * Host removed a lobby participant before the game started (no PII).
+ * @param {string} partyId
+ * @param {{ hadDisplayName: boolean, hadGift: boolean }} details
+ */
+export const trackParticipantRemovedPregame = (partyId, { hadDisplayName, hadGift }) => {
+  try {
+    trackEvent('participant_removed_pregame', {
+      party_id: partyId,
+      stage: 'lobby',
+      had_display_name: Boolean(hadDisplayName),
+      had_gift: Boolean(hadGift),
+    });
+  } catch (error) {
+    console.error('Analytics trackParticipantRemovedPregame error:', error);
+  }
 };
 
 export const trackHostTakeoverAvailable = (partyId, takeoverAction) => {
