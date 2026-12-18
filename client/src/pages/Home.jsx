@@ -515,6 +515,7 @@ export function Home() {
         config: {
           maxSteals: 3,
           returnToStart: false,
+          priceLimit: null,
         },
         createdAt: new Date(),
         updatedAt: new Date(),

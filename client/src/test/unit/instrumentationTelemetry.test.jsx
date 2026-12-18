@@ -91,7 +91,12 @@ describe('instrumentation telemetry', () => {
   });
 
   it('start_game includes schedule and seat metrics', () => {
-    trackStartGame('party-a', 4, { seatCount: 5, seatsWithoutGift: 1, minutesVsScheduled: -10 });
+    trackStartGame('party-a', 4, {
+      seatCount: 5,
+      seatsWithoutGift: 1,
+      minutesVsScheduled: -10,
+      priceLimit: 35,
+    });
     expect(logEvent).toHaveBeenCalledWith(
       expect.anything(),
       'start_game',
@@ -101,6 +106,7 @@ describe('instrumentation telemetry', () => {
         seat_count: 5,
         seats_without_gift: 1,
         minutes_vs_scheduled: -10,
+        price_limit: 35,
       }),
     );
   });
