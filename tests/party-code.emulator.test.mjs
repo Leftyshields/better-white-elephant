@@ -1,6 +1,6 @@
 /**
  * Item 10 on the real Firestore emulator (Admin SDK, as the game server runs it): the resolve + seat
- * transaction, the unique code index, LOBBY-only, the 30-seat cap under concurrent joins, and the
+ * transaction, the unique code index, ACTIVE resolve with no seat write, the 30-seat cap under concurrent joins, and the
  * per-uid lockout. Runs inside `npm run test:firestore-rules` (firebase emulators:exec sets
  * FIRESTORE_EMULATOR_HOST).
  */
@@ -66,11 +66,34 @@ describe('party code on the emulator', () => {
     assert.equal((await db.doc('partyCodes/AAAAAAAA').get()).data().partyId, 'other');
   });
 
-  it('rejects a non-LOBBY party with the generic failure and writes no seat', async () => {
+  it('ACTIVE returns the party id and writes no seat, including for someone already seated', async () => {
     const code = await seed();
     await db.doc(`parties/${PARTY}`).update({ status: 'ACTIVE' });
-    assert.deepEqual(await resolvePartyCodeAndSeat(db, { uid: 'anon-2', ipHash: 'ip-2', rawCode: code }), { result: 'failed' });
+    await db.doc(`parties/${PARTY}/participants/anon-1`).set({ status: 'GOING' });
+    assert.deepEqual(
+      await resolvePartyCodeAndSeat(db, { uid: 'anon-1', ipHash: 'ip-1', rawCode: code }),
+      { result: 'seated', partyId: PARTY },
+    );
+    assert.equal((await db.doc(`parties/${PARTY}`).get()).data().participantCount, 1);
+    assert.deepEqual(
+      await resolvePartyCodeAndSeat(db, { uid: 'anon-2', ipHash: 'ip-2', rawCode: code }),
+      { result: 'seated', partyId: PARTY },
+    );
     assert.equal((await db.doc(`parties/${PARTY}/participants/anon-2`).get()).exists, false);
+    assert.equal((await db.doc(`parties/${PARTY}`).get()).data().participantCount, 1);
+  });
+
+  it('rejects ENDED and CANCELLED with the generic failure and writes no seat', async () => {
+    for (const status of ['ENDED', 'CANCELLED']) {
+      await clear();
+      const code = await seed();
+      await db.doc(`parties/${PARTY}`).update({ status });
+      assert.deepEqual(
+        await resolvePartyCodeAndSeat(db, { uid: 'anon-2', ipHash: 'ip-2', rawCode: code }),
+        { result: 'failed' },
+      );
+      assert.equal((await db.doc(`parties/${PARTY}/participants/anon-2`).get()).exists, false);
+    }
   });
 
   it('two concurrent joins for the last seat: exactly one is seated, the other is full', async () => {

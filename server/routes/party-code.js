@@ -5,9 +5,10 @@
  * POST /api/party-code/rotate  Google host: new token and new code together; old ones stop working
  * POST /api/party-code/join    any signed-in caller (anonymous guests included): resolve + seat
  *
- * Responses are never cached. Join answers only { partyId } on success, { error: 'full' } after a
- * valid match on a full party, and { error: 'party_code_failed' } for every other outcome, so a
- * caller can't tell not found, expired, started, locked out, rate limited, or breaker apart.
+ * Responses are never cached. Join answers only { partyId } on success (LOBBY seat, or any
+ * matching ACTIVE party, seated or not), { error: 'full' } after a valid match on a full lobby,
+ * and { error: 'party_code_failed' } for every other outcome, so a caller can't tell not found,
+ * expired, ended, cancelled, locked out, rate limited, or breaker apart.
  */
 import express from 'express';
 import { db } from '../config/firebase-admin.js';

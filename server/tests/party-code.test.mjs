@@ -1,7 +1,8 @@
 /**
  * Item 10: typed party codes. Generation (entropy, no modulo bias), normalization, the unique
  * code index, and resolve + seat with every abuse limit (5 per uid, 10 per IP, global breaker),
- * one generic error, LOBBY only, and the 30-seat cap. Route tests cover the HTTP contract.
+ * one generic error, LOBBY seating, ACTIVE resolve with no seat write, and the 30-seat cap.
+ * Route tests cover the HTTP contract.
  */
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
@@ -216,8 +217,24 @@ test('join: already seated caller succeeds without a second count bump', async (
   assert.equal(db.docs.get(`parties/${PARTY}`).participantCount, 1);
 });
 
-test('join: non-LOBBY parties (ACTIVE, ENDED, CANCELLED) give the generic failure and no seat', async () => {
-  for (const status of ['ACTIVE', 'ENDED', 'CANCELLED']) {
+test('join: ACTIVE returns the party id and writes no seat, whether or not the caller is already seated', async () => {
+  const fresh = createFakeFirestore(seedParty({ status: 'ACTIVE' }));
+  assert.deepEqual(await join(fresh), { result: 'seated', partyId: PARTY });
+  assert.equal(fresh.docs.has(`parties/${PARTY}/participants/guest-1`), false);
+  assert.equal(fresh.docs.get(`parties/${PARTY}`).participantCount, 1);
+  assert.equal(fresh.docs.has('_rateLimits/partyCodeUids/records/guest-1'), false);
+
+  const seated = createFakeFirestore({
+    ...seedParty({ status: 'ACTIVE' }),
+    [`parties/${PARTY}/participants/guest-1`]: { status: 'GOING' },
+  });
+  assert.deepEqual(await join(seated), { result: 'seated', partyId: PARTY });
+  assert.equal(seated.docs.get(`parties/${PARTY}`).participantCount, 1);
+  assert.equal(seated.docs.get(`parties/${PARTY}/participants/guest-1`).status, 'GOING');
+});
+
+test('join: ENDED and CANCELLED give the generic failure and no seat', async () => {
+  for (const status of ['ENDED', 'CANCELLED']) {
     const db = createFakeFirestore(seedParty({ status }));
     assert.deepEqual(await join(db), { result: 'failed' }, status);
     assert.equal(db.docs.has(`parties/${PARTY}/participants/guest-1`), false);
@@ -353,14 +370,24 @@ test('POST /join: anonymous guest is seated; body is only { partyId }; never cac
   assert.equal(res.cache, 'no-store');
 });
 
-test('POST /join: every failure has the same status and body; full is 409 after a valid match', async () => {
+test('POST /join: ACTIVE returns only { partyId } and does not seat a new caller', async () => {
   routeDb = createFakeFirestore(seedParty({ status: 'ACTIVE' }));
-  const started = await call('join', anon('a'), { code: CODE });
+  const res = await call('join', anon('a'), { code: CODE });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { partyId: PARTY });
+  assert.equal(res.cache, 'no-store');
+  assert.equal(routeDb.docs.has(`parties/${PARTY}/participants/a`), false);
+  assert.equal(routeDb.docs.get(`parties/${PARTY}`).participantCount, 1);
+});
+
+test('POST /join: every failure has the same status and body; full is 409 after a valid match', async () => {
+  routeDb = createFakeFirestore(seedParty({ status: 'ENDED' }));
+  const ended = await call('join', anon('a'), { code: CODE });
   routeDb = createFakeFirestore(seedParty());
   const wrong = await call('join', anon('a'), { code: 'ZZZZZZZZ' });
   const signedOut = await call('join', undefined, { code: CODE });
-  assert.deepEqual(started, { status: 400, body: { error: 'party_code_failed' }, cache: 'no-store' });
-  assert.deepEqual(wrong, started);
+  assert.deepEqual(ended, { status: 400, body: { error: 'party_code_failed' }, cache: 'no-store' });
+  assert.deepEqual(wrong, ended);
   assert.equal(signedOut.status, 401);
   assert.deepEqual(signedOut.body, { error: 'party_code_failed' });
   routeDb = createFakeFirestore(seedParty({ participantCount: 30 }));

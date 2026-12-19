@@ -24,3 +24,22 @@ Append a dated section with issue id, friction, and proposed upstream or local f
 
 ### Status
 Feedback recorded; commit/PR deferred to product owner confirmation.
+
+## 2026-12-18 — EPH-20261217-8K4Q (active join code)
+
+### Friction
+- A finished run left `run_config.json` in place. The next issue had to delete it before `init`, or `expectedNextStep` was empty.
+- `npm run genesis:run` is still missing. `node scripts/genesis-run.js` is the working entry.
+- `test_results.json` appends attempts from older issues, so a later failed root `npm test` rewrites `final_passed` for the file as a whole.
+- The working directory stayed in `server/` after that package's tests, and a later genesis command resolved `scripts/` from the wrong root.
+
+### Proposed local fixes
+- Reset `test_results.json` when `run_id` changes.
+- Add the root aliases already proposed on 2026-11-28, when you want that harness change. Not part of this hotfix.
+
+### Proposed Genesis upstream
+- `genesis-run.js test` should key results by `run_id` instead of appending forever.
+- Document that `init` on a completed nine-step config must start clean when the capture issue id differs.
+
+### Status
+Feedback recorded. Commit, PR, and Cloud Run deploy are waiting for product owner confirmation. The game-server workflow deploys `main` only.
