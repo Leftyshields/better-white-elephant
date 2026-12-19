@@ -9,9 +9,11 @@
  *   (checked inside the same transaction that writes it), so two live parties can never share a code.
  * - parties/{id}/private/invite.code holds the party's current code next to the invite token.
  *   A code resolves only while the index doc and the invite record agree, the code is under 30 days
- *   old, and the party is LOBBY. Rotate replaces token and code in one transaction.
- * - Resolve + seat is one transaction: lockout and breaker checks, lookup, LOBBY and 30-seat recheck,
- *   then the seat write. The client never receives the invite token on this path.
+ *   old, and the party is LOBBY or ACTIVE. ENDED and CANCELLED do not resolve. A new seat is
+ *   written only in LOBBY. ACTIVE returns the party id and writes nothing. Rotate replaces token
+ *   and code in one transaction, and only while the party is still LOBBY.
+ * - Resolve + seat is one transaction: lockout and breaker checks, lookup, LOBBY-or-ACTIVE and
+ *   30-seat recheck, then the seat write (LOBBY only). The client never receives the invite token.
  * - Limits live in _rateLimits (Admin SDK only): 5 bad codes per uid and 10 per IP per 15 minutes
  *   (IPv6 counted per /64, IPv4-mapped IPv6 as IPv4),
  *   plus a global breaker. Every failure maps to one generic error; only "full" differs, and only
@@ -221,7 +223,8 @@ export async function issuePartyCode(db, partyId, { rotate = false, nowMs = Date
 }
 
 /**
- * Resolve a typed code and seat the caller in one transaction.
+ * Resolve a typed code in one transaction. A LOBBY caller with no seat is written.
+ * An existing seat, and every ACTIVE match, returns the party id and writes nothing.
  * @param {import('firebase-admin/firestore').Firestore} db
  * @param {{ uid: string, ipHash: string, rawCode: unknown, nowMs?: number }} args
  * @returns {Promise<{ result: 'seated', partyId: string } | { result: 'full' | 'failed' }>}
@@ -269,10 +272,21 @@ export async function resolvePartyCodeAndSeat(db, { uid, ipHash, rawCode, nowMs 
       tx.get(partyRef.collection('participants').doc(uid)),
     ]);
     const party = partySnap.exists ? partySnap.data() : null;
-    if (!party || party.status !== 'LOBBY' || inviteSnap.data()?.code !== code) {
+    if (!party || inviteSnap.data()?.code !== code) {
+      return countFailure();
+    }
+    // ACTIVE must resolve. The seat check used to sit behind a LOBBY-only gate, so a player
+    // who already had a seat was rejected the moment the host clicked Start.
+    if (party.status !== 'LOBBY' && party.status !== 'ACTIVE') {
       return countFailure();
     }
     if (seatSnap.exists) {
+      return { result: PARTY_CODE_RESULT.seated, partyId: index.partyId };
+    }
+    // No seat write after Start. Party.jsx shows the late card, including sign-in for a
+    // player whose real seat is on another uid. Naming this `seated` keeps the HTTP body
+    // { partyId } without a second success result.
+    if (party.status === 'ACTIVE') {
       return { result: PARTY_CODE_RESULT.seated, partyId: index.partyId };
     }
     // Parties made before the seat counter existed can't prove the 30-seat cap: refuse (not a guess).
