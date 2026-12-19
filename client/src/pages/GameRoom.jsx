@@ -38,6 +38,7 @@ import { useAwayPlayers } from '../hooks/useAwayPlayers.js';
 import { gameActions } from '../reducers/gameReducer.js';
 import { HostTakeoverSlot } from '../components/HostTakeoverSlot.jsx';
 import { HOST_TAKEOVER_COPY, fillCopy, isHostTakeoverNotice } from '../utils/hostTakeoverCopy.js';
+import { GameRoomHostJoinCode } from '../components/GameRoomHostJoinCode.jsx';
 
 /**
  * One shared toast region above the reaction bar (BUG-19 / batch 1 item 1 D). It never sits in the
@@ -711,6 +712,10 @@ export function GameRoom({ partyId }) {
                     </div>
                   </div>
                 )}
+                <GameRoomHostJoinCode
+                  partyId={partyId}
+                  enabled={isAdmin && party?.status === 'ACTIVE'}
+                />
               </div>
 
               {/* Center Section: Turn Indicator */}
