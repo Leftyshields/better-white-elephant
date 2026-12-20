@@ -43,3 +43,23 @@ Feedback recorded; commit/PR deferred to product owner confirmation.
 
 ### Status
 Feedback recorded. Commit, PR, and Cloud Run deploy are waiting for product owner confirmation. The game-server workflow deploys `main` only.
+
+## 2026-12-19 — EPH-20261219-H7C2 (GameRoom host join code)
+
+### Friction
+- Root `package.json` still has no `test` or `genesis:run` script, so `node scripts/genesis-run.js test` fails immediately.
+- Client Vitest collects Playwright `src/test/e2e/tests/*.spec.js` files, which fail as suites with 0 tests.
+- A GameRoom child that calls `doc(db, …)` crashes host room tests because the global Firebase mock sets `db: {}`.
+- Full client `npm test` under load average ~77 timed out untouched files; the same copy tests failed on a clean tree.
+
+### Proposed local fixes
+- Add the root aliases already proposed on 2026-11-28, when you want that harness change.
+- Exclude `src/test/e2e/**` from Vitest so unit runs do not load Playwright specs.
+- Keep GameRoom Firebase readers fail-closed so a bad test `db` hides the control instead of crashing the room.
+
+### Proposed Genesis upstream
+- Instantiated apps should declare the real test command when root `npm test` is absent.
+- QA should record machine load when a full suite fails in untouched files.
+
+### Status
+Feedback recorded. Hosting deploy is waiting for product owner confirmation. Local host lobby share and GameRoom HUD code were confirmed.
