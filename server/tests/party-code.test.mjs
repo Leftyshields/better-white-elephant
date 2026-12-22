@@ -43,6 +43,15 @@ function seedParty({ status = 'LOBBY', participantCount = 1, code = CODE, codeAg
   };
 }
 
+/** Route handlers call resolvePartyCodeAndSeat without nowMs, so codes must be live vs Date.now(). */
+function seedPartyForHttp(options = {}) {
+  const now = Date.now();
+  const docs = seedParty(options);
+  const code = options.code ?? CODE;
+  docs[`partyCodes/${code}`] = { partyId: PARTY, createdAt: now - (options.codeAgeMs ?? 0) };
+  return docs;
+}
+
 const join = (db, overrides = {}) =>
   resolvePartyCodeAndSeat(db, { uid: 'guest-1', ipHash: 'ip-a', rawCode: CODE, nowMs: NOW, ...overrides });
 
@@ -363,7 +372,7 @@ const anon = (uid) => ({ uid, firebase: { sign_in_provider: 'anonymous' } });
 const google = (uid) => ({ uid, firebase: { sign_in_provider: 'google.com' } });
 
 test('POST /join: anonymous guest is seated; body is only { partyId }; never cached', async () => {
-  routeDb = createFakeFirestore(seedParty());
+  routeDb = createFakeFirestore(seedPartyForHttp());
   const res = await call('join', anon('anon-1'), { code: 'kx7p-4mrb' });
   assert.equal(res.status, 200);
   assert.deepEqual(res.body, { partyId: PARTY });
@@ -371,7 +380,7 @@ test('POST /join: anonymous guest is seated; body is only { partyId }; never cac
 });
 
 test('POST /join: ACTIVE returns only { partyId } and does not seat a new caller', async () => {
-  routeDb = createFakeFirestore(seedParty({ status: 'ACTIVE' }));
+  routeDb = createFakeFirestore(seedPartyForHttp({ status: 'ACTIVE' }));
   const res = await call('join', anon('a'), { code: CODE });
   assert.equal(res.status, 200);
   assert.deepEqual(res.body, { partyId: PARTY });
@@ -381,21 +390,21 @@ test('POST /join: ACTIVE returns only { partyId } and does not seat a new caller
 });
 
 test('POST /join: every failure has the same status and body; full is 409 after a valid match', async () => {
-  routeDb = createFakeFirestore(seedParty({ status: 'ENDED' }));
+  routeDb = createFakeFirestore(seedPartyForHttp({ status: 'ENDED' }));
   const ended = await call('join', anon('a'), { code: CODE });
-  routeDb = createFakeFirestore(seedParty());
+  routeDb = createFakeFirestore(seedPartyForHttp());
   const wrong = await call('join', anon('a'), { code: 'ZZZZZZZZ' });
   const signedOut = await call('join', undefined, { code: CODE });
   assert.deepEqual(ended, { status: 400, body: { error: 'party_code_failed' }, cache: 'no-store' });
   assert.deepEqual(wrong, ended);
   assert.equal(signedOut.status, 401);
   assert.deepEqual(signedOut.body, { error: 'party_code_failed' });
-  routeDb = createFakeFirestore(seedParty({ participantCount: 30 }));
+  routeDb = createFakeFirestore(seedPartyForHttp({ participantCount: 30 }));
   assert.deepEqual((await call('join', anon('a'), { code: CODE })).body, { error: 'full' });
 });
 
 test('POST /join: IP limit keys on the last X-Forwarded-For hop, so forged leading hops do not reset it', async () => {
-  routeDb = createFakeFirestore(seedParty());
+  routeDb = createFakeFirestore(seedPartyForHttp());
   for (let i = 0; i < PARTY_CODE_LIMITS.perIp; i += 1) {
     await call('join', anon(`u${i}`), { code: 'ZZZZZZZZ' }, { 'x-forwarded-for': `10.9.9.${i}, 198.51.100.7` });
   }
@@ -404,7 +413,7 @@ test('POST /join: IP limit keys on the last X-Forwarded-For hop, so forged leadi
 });
 
 test('POST /share and /rotate: Google host only; anonymous or non-owner callers get 403', async () => {
-  routeDb = createFakeFirestore(seedParty());
+  routeDb = createFakeFirestore(seedPartyForHttp());
   assert.equal((await call('share', anon('host'), { partyId: PARTY })).status, 403);
   assert.equal((await call('share', google('someone'), { partyId: PARTY })).status, 403);
   assert.equal((await call('rotate', anon('host'), { partyId: PARTY })).status, 403);
