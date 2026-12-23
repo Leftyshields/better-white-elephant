@@ -31,6 +31,11 @@
     "firebase-tools": "^15.37.0"
   },
   "overrides": {
+    "domutils": "4.1.0",
+    "domhandler": "6.0.1",
+    "dom-serializer": "3.0.0",
+    "domelementtype": "3.0.0",
+    "hono": "4.13.28",
     "parse5": "8.1.1",
     "parse5-htmlparser2-tree-adapter": "8.0.2",
     "parse5-parser-stream": "8.1.1",

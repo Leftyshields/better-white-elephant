@@ -1,8 +1,8 @@
 /**
  * Gift URL Scraper - Extract OG tags from URLs
- * Uses Apify Amazon scraper for Amazon URLs, cheerio for others
+ * Uses Apify Amazon scraper for Amazon URLs, HTML parsing for others
  */
-import * as cheerio from 'cheerio';
+import { parseHtml } from './domQuery.js';
 
 const APIFY_API_TOKEN = process.env.APIFY_API_TOKEN;
 const APIFY_ACTOR_ID = 'junglee~free-amazon-product-scraper'; // Use ~ instead of / for API
@@ -238,45 +238,46 @@ export async function scrapeGiftMetadata(url) {
     }
 
     const html = await response.text();
-    const $ = cheerio.load(html);
+    const $ = parseHtml(html);
 
     // Extract OG tags
     let title =
-      $('meta[property="og:title"]').attr('content') ||
-      $('meta[name="twitter:title"]').attr('content') ||
-      $('title').text() ||
+      $.attr($.one('meta[property="og:title"]'), 'content') ||
+      $.attr($.one('meta[name="twitter:title"]'), 'content') ||
+      $.text($.one('title')) ||
       'Untitled Gift';
 
     // Amazon-specific title extraction (often in #productTitle)
     if (hostname.includes('amazon.')) {
-      const amazonTitle = $('#productTitle').text().trim() ||
-                         $('#title_feature_div h1').text().trim() ||
-                         $('h1.a-size-large').text().trim();
+      const amazonTitle = $.text($.one('#productTitle')) ||
+                         $.text($.one('#title_feature_div h1')) ||
+                         $.text($.one('h1.a-size-large'));
       if (amazonTitle) {
         title = amazonTitle;
       }
     }
 
     let image =
-      $('meta[property="og:image"]').attr('content') ||
-      $('meta[name="twitter:image"]').attr('content') ||
-      $('meta[property="og:image:url"]').attr('content') ||
+      $.attr($.one('meta[property="og:image"]'), 'content') ||
+      $.attr($.one('meta[name="twitter:image"]'), 'content') ||
+      $.attr($.one('meta[property="og:image:url"]'), 'content') ||
       null;
 
     // Amazon-specific image extraction
     if (hostname.includes('amazon.')) {
       // Try multiple Amazon image selectors in order of reliability
       let amazonImage = null;
-      
+      const landingImage = $.one('#landingImage');
+
       // First try the main product image
-      amazonImage = $('#landingImage').attr('data-old-src') ||
-                    $('#landingImage').attr('src') ||
-                    $('#landingImage').attr('data-a-dynamic-image');
-      
+      amazonImage = $.attr(landingImage, 'data-old-src') ||
+                    $.attr(landingImage, 'src') ||
+                    $.attr(landingImage, 'data-a-dynamic-image');
+
       // Try data-a-dynamic-image attribute (contains JSON with image URLs)
       if (!amazonImage || amazonImage.includes('{')) {
-        const dynamicImage = $('#landingImage').attr('data-a-dynamic-image') ||
-                            $('#imgBlkFront').attr('data-a-dynamic-image');
+        const dynamicImage = $.attr(landingImage, 'data-a-dynamic-image') ||
+                            $.attr($.one('#imgBlkFront'), 'data-a-dynamic-image');
         if (dynamicImage) {
           try {
             const imageData = JSON.parse(dynamicImage);
@@ -296,16 +297,17 @@ export async function scrapeGiftMetadata(url) {
           }
         }
       }
-      
+
       // Try other Amazon image selectors
       if (!amazonImage) {
-        amazonImage = $('.a-dynamic-image').first().attr('src') ||
-                     $('#main-image').attr('src') ||
-                     $('.a-button-selected img').first().attr('src') ||
-                     $('#imgTagWrapperId img').first().attr('src') ||
+        const dynamicImages = $.all('.a-dynamic-image');
+        amazonImage = $.attr(dynamicImages[0], 'src') ||
+                     $.attr($.one('#main-image'), 'src') ||
+                     $.attr($.all('.a-button-selected img')[0], 'src') ||
+                     $.attr($.all('#imgTagWrapperId img')[0], 'src') ||
                      null;
       }
-      
+
       // Use Amazon image if found, otherwise fall back to OG image
       if (amazonImage) {
         image = amazonImage;
@@ -325,51 +327,52 @@ export async function scrapeGiftMetadata(url) {
     // Extract price - try multiple common selectors
     let price = null;
     // Try OG price tags
-    price = $('meta[property="product:price:amount"]').attr('content') ||
-            $('meta[property="og:price:amount"]').attr('content') ||
+    price = $.attr($.one('meta[property="product:price:amount"]'), 'content') ||
+            $.attr($.one('meta[property="og:price:amount"]'), 'content') ||
             null;
-    
+
     // If no OG price, try common price selectors
     if (!price) {
       // Amazon - try multiple selectors (in order of reliability)
       let amazonPrice = null;
-      
+
       // Try hidden offscreen price first (most reliable)
-      amazonPrice = $('.a-price .a-offscreen').first().text().trim();
-      
+      amazonPrice = $.text($.one('.a-price .a-offscreen'));
+
       // Try price block selectors
       if (!amazonPrice) {
-        amazonPrice = $('#priceblock_ourprice').text().trim() || 
-                     $('#priceblock_dealprice').text().trim() ||
-                     $('#priceblock_saleprice').text().trim() ||
+        amazonPrice = $.text($.one('#priceblock_ourprice')) ||
+                     $.text($.one('#priceblock_dealprice')) ||
+                     $.text($.one('#priceblock_saleprice')) ||
                      null;
       }
-      
+
       // Try price whole + symbol combination
       if (!amazonPrice) {
-        const priceWhole = $('.a-price-whole').first().text().trim();
-        const priceFraction = $('.a-price-fraction').first().text().trim();
-        const priceSymbol = $('.a-price-symbol').first().text().trim();
+        const priceWhole = $.text($.one('.a-price-whole'));
+        const priceFraction = $.text($.one('.a-price-fraction'));
+        const priceSymbol = $.text($.one('.a-price-symbol'));
         if (priceWhole) {
           amazonPrice = (priceSymbol || '$') + priceWhole + (priceFraction ? '.' + priceFraction : '');
         }
       }
-      
+
       // Try base price
       if (!amazonPrice) {
-        amazonPrice = $('.a-price-base').first().text().trim() ||
-                     $('.a-color-price').first().text().trim() ||
+        amazonPrice = $.text($.one('.a-price-base')) ||
+                     $.text($.one('.a-color-price')) ||
                      null;
       }
-      
+
       // Etsy
-      const etsyPrice = $('.currency-value').first().text().trim() || null;
-      
+      const etsyPrice = $.text($.one('.currency-value')) || null;
+
       // Generic
-      const genericPrice = $('[itemprop="price"]').attr('content')?.trim() ||
-                          $('[itemprop="price"]').text().trim() ||
-                          $('.price').first().text().trim() ||
-                          $('.product-price').first().text().trim() ||
+      const itempropPrice = $.one('[itemprop="price"]');
+      const genericPrice = $.attr(itempropPrice, 'content')?.trim() ||
+                          $.text(itempropPrice) ||
+                          $.text($.one('.price')) ||
+                          $.text($.one('.product-price')) ||
                           null;
       
       price = amazonPrice || etsyPrice || genericPrice || null;
