@@ -29,5 +29,16 @@
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.0",
     "firebase-tools": "^15.37.0"
+  },
+  "overrides": {
+    "parse5": "8.1.1",
+    "parse5-htmlparser2-tree-adapter": "8.0.2",
+    "parse5-parser-stream": "8.1.1",
+    "jsdom": "23.2.0",
+    "cheerio": {
+      "parse5": "8.1.1",
+      "parse5-htmlparser2-tree-adapter": "8.0.2",
+      "parse5-parser-stream": "8.1.1"
+    }
   }
 }
